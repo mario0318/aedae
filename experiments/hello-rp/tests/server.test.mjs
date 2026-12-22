@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 import { startServer } from '../server.mjs';
 
 let server;
@@ -91,3 +92,158 @@ test('body and content type are bounded', async () => {
   const wrongType = await post('/api/register/verify', cookie, {}, { 'Content-Type': 'text/plain' });
   assert.equal(wrongType.status, 400);
 });
+
+const sha256 = (data) => createHash('sha256').update(data).digest();
+
+// Minimal ES256 software authenticator with ephemeral keys, so verification can really succeed.
+function authenticator() {
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwk = publicKey.export({ format: 'jwk' });
+  const rawID = randomBytes(32);
+  const id = rawID.toString('base64url');
+  const clientData = (type, challenge) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
+  const header = (flags, counter) => {
+    const suffix = Buffer.alloc(5);
+    suffix.writeUInt8(flags);
+    suffix.writeUInt32BE(counter, 1);
+    return Buffer.concat([sha256('localhost'), suffix]);
+  };
+  const answer = (response) => ({ id, rawId: id, type: 'public-key', clientExtensionResults: {}, response });
+  return {
+    register({ challenge }) {
+      const authData = Buffer.concat([
+        header(0x45, 0), // user present, user verified, attested credential data
+        Buffer.alloc(16), Buffer.from([0, rawID.length]), rawID,
+        // COSE key: {1: 2 (EC2), 3: -7 (ES256), -1: 1 (P-256), -2: x, -3: y}
+        Buffer.from('a5010203262001215820', 'hex'), Buffer.from(jwk.x, 'base64url'),
+        Buffer.from('225820', 'hex'), Buffer.from(jwk.y, 'base64url'),
+      ]);
+      // CBOR: {"fmt": "none", "attStmt": {}, "authData": bytes}
+      const attestationObject = Buffer.concat([
+        Buffer.from([0xa3, 0x63]), Buffer.from('fmt'), Buffer.from([0x64]), Buffer.from('none'),
+        Buffer.from([0x67]), Buffer.from('attStmt'), Buffer.from([0xa0, 0x68]), Buffer.from('authData'),
+        Buffer.from([0x58, authData.length]), authData,
+      ]);
+      return answer({
+        clientDataJSON: clientData('webauthn.create', challenge).toString('base64url'),
+        attestationObject: attestationObject.toString('base64url'),
+        transports: ['internal'],
+      });
+    },
+    authenticate({ challenge }, counter) {
+      const client = clientData('webauthn.get', challenge);
+      const authData = header(0x05, counter); // user present, user verified
+      return answer({
+        clientDataJSON: client.toString('base64url'),
+        authenticatorData: authData.toString('base64url'),
+        signature: sign('sha256', Buffer.concat([authData, sha256(client)]), privateKey).toString('base64url'),
+      });
+    },
+  };
+}
+
+async function options(kind, cookie) {
+  const response = await post(`/api/${kind}/options`, cookie);
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+async function status(cookie) {
+  return (await post('/api/status', cookie)).json();
+}
+
+async function registeredSession() {
+  const cookie = await session();
+  const device = authenticator();
+  const verified = await post('/api/register/verify', cookie, device.register(await options('register', cookie)));
+  assert.deepEqual(await verified.json(), { verified: true });
+  return { cookie, device };
+}
+
+// Runs `interrupt` after the server consumed the challenge but before the request body is complete.
+async function verifyInterruptedDuringBody(kind, cookie, body, interrupt) {
+  const payload = Buffer.from(JSON.stringify(body));
+  // The server's own listener runs first and consumes the challenge synchronously.
+  const consumed = new Promise((resolve) => server.once('request', resolve));
+  let request;
+  const result = new Promise((resolve, reject) => {
+    request = httpRequest(`${origin}/api/${kind}/verify`, {
+      method: 'POST',
+      headers: {
+        Origin: origin, Cookie: cookie, 'Content-Type': 'application/json', 'Content-Length': payload.length,
+      },
+    }, async (response) => {
+      try {
+        const chunks = [];
+        for await (const chunk of response) chunks.push(chunk);
+        resolve({ status: response.statusCode, body: JSON.parse(Buffer.concat(chunks).toString()) });
+      } catch (error) {
+        reject(error);
+      }
+    });
+    request.on('error', reject);
+  });
+  request.write(payload.subarray(0, 10));
+  await consumed;
+  await interrupt();
+  request.end(payload.subarray(10));
+  return result;
+}
+
+// Runs `interrupt` while the server is inside WebCrypto, then lets the genuine result through.
+async function verifyInterruptedDuringCrypto(kind, cookie, body, interrupt) {
+  const method = kind === 'register' ? 'digest' : 'verify';
+  const original = crypto.subtle[method];
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const gate = mock.method(crypto.subtle, method, async (...args) => {
+    const value = await original.apply(crypto.subtle, args);
+    entered.resolve();
+    await release.promise;
+    return value;
+  });
+  try {
+    const pending = post(`/api/${kind}/verify`, cookie, body);
+    // If verification never reaches WebCrypto, fail instead of waiting forever.
+    await Promise.race([entered.promise, pending.then(() => assert.fail('verification skipped WebCrypto'))]);
+    await interrupt();
+    release.resolve();
+    const response = await pending;
+    return { status: response.status, body: await response.json() };
+  } finally {
+    release.resolve();
+    gate.mock.restore();
+  }
+}
+
+const canceled = { status: 400, body: { error: 'ceremony canceled' } };
+
+for (const [phase, verifyInterrupted] of [
+  ['the request body is pending', verifyInterruptedDuringBody],
+  ['cryptographic verification is running', verifyInterruptedDuringCrypto],
+]) {
+  for (const [event, interruptWith] of [
+    ['cancel', async (cookie) => assert.equal((await post('/api/cancel', cookie)).status, 200)],
+    ['a replacement ceremony', (cookie, kind) => options(kind, cookie)],
+  ]) {
+    test(`${event} invalidates registration while ${phase}`, async () => {
+      const cookie = await session();
+      const answer = authenticator().register(await options('register', cookie));
+      const result = await verifyInterrupted('register', cookie, answer, () => interruptWith(cookie, 'register'));
+      assert.deepEqual(result, canceled);
+      assert.deepEqual(await status(cookie), { registered: false, authenticated: false });
+    });
+
+    test(`${event} invalidates sign-in while ${phase}`, async () => {
+      const { cookie, device } = await registeredSession();
+      const answer = device.authenticate(await options('authenticate', cookie), 5);
+      const result = await verifyInterrupted('authenticate', cookie, answer, () => interruptWith(cookie, 'authenticate'));
+      assert.deepEqual(result, canceled);
+      assert.deepEqual(await status(cookie), { registered: true, authenticated: false });
+      // A lower counter is accepted only if the interrupted ceremony did not store its counter of 5.
+      const next = device.authenticate(await options('authenticate', cookie), 3);
+      assert.deepEqual(await (await post('/api/authenticate/verify', cookie, next)).json(), { verified: true });
+      assert.deepEqual(await status(cookie), { registered: true, authenticated: true });
+    });
+  }
+}

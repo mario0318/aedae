@@ -62,6 +62,7 @@ function newSession(response, sessions) {
     userID: randomBytes(32),
     credentials: new Map(),
     pending: null,
+    ceremonyGeneration: 0,
     authenticated: false,
     expiresAt: Date.now() + sessionLifetimeMs,
   };
@@ -91,7 +92,13 @@ function consumePending(session, kind) {
   const pending = session.pending;
   session.pending = null;
   if (!pending || pending.kind !== kind || pending.expiresAt < Date.now()) return null;
-  return pending.challenge;
+  return { challenge: pending.challenge, generation: session.ceremonyGeneration };
+}
+
+// Verification awaits after consuming its challenge, so a cancel or a replacement ceremony can
+// happen in between. Check this again, with no await afterwards, before changing session state.
+function ceremonyIsValid(session, ceremony) {
+  return session.ceremonyGeneration === ceremony.generation;
 }
 
 export async function startServer({ port = 8787 } = {}) {
@@ -133,6 +140,7 @@ export async function startServer({ port = 8787 } = {}) {
         return;
       }
       if (path === '/api/cancel') {
+        session.ceremonyGeneration++;
         session.pending = null;
         send(response, 200, { canceled: true });
         return;
@@ -152,21 +160,26 @@ export async function startServer({ port = 8787 } = {}) {
             userVerification: 'required',
           },
         });
+        session.ceremonyGeneration++;
         session.pending = { kind: 'register', challenge: options.challenge, expiresAt: Date.now() + challengeLifetimeMs };
         session.authenticated = false;
         send(response, 200, options);
         return;
       }
       if (path === '/api/register/verify') {
-        const challenge = consumePending(session, 'register');
-        if (!challenge) {
+        const ceremony = consumePending(session, 'register');
+        if (!ceremony) {
           fail(response, 400, 'registration was not requested or has expired');
           return;
         }
         const body = await readJSON(request);
+        if (!ceremonyIsValid(session, ceremony)) {
+          fail(response, 400, 'ceremony canceled');
+          return;
+        }
         const result = await verifyRegistrationResponse({
           response: body,
-          expectedChallenge: challenge,
+          expectedChallenge: ceremony.challenge,
           expectedOrigin: origin,
           expectedRPID: rpID,
           requireUserVerification: true,
@@ -174,6 +187,10 @@ export async function startServer({ port = 8787 } = {}) {
         const credential = result.registrationInfo?.credential;
         if (!result.verified || !credential || session.credentials.has(credential.id)) {
           fail(response, 400, 'registration rejected');
+          return;
+        }
+        if (!ceremonyIsValid(session, ceremony)) {
+          fail(response, 400, 'ceremony canceled');
           return;
         }
         session.credentials.set(credential.id, credential);
@@ -190,18 +207,23 @@ export async function startServer({ port = 8787 } = {}) {
           allowCredentials: [...session.credentials.values()].map((item) => ({ id: item.id, transports: item.transports })),
           userVerification: 'required',
         });
+        session.ceremonyGeneration++;
         session.pending = { kind: 'authenticate', challenge: options.challenge, expiresAt: Date.now() + challengeLifetimeMs };
         session.authenticated = false;
         send(response, 200, options);
         return;
       }
       if (path === '/api/authenticate/verify') {
-        const challenge = consumePending(session, 'authenticate');
-        if (!challenge) {
+        const ceremony = consumePending(session, 'authenticate');
+        if (!ceremony) {
           fail(response, 400, 'sign-in was not requested or has expired');
           return;
         }
         const body = await readJSON(request);
+        if (!ceremonyIsValid(session, ceremony)) {
+          fail(response, 400, 'ceremony canceled');
+          return;
+        }
         const credential = typeof body.id === 'string' ? session.credentials.get(body.id) : null;
         if (!credential) {
           fail(response, 400, 'credential not registered in this session');
@@ -209,7 +231,7 @@ export async function startServer({ port = 8787 } = {}) {
         }
         const result = await verifyAuthenticationResponse({
           response: body,
-          expectedChallenge: challenge,
+          expectedChallenge: ceremony.challenge,
           expectedOrigin: origin,
           expectedRPID: rpID,
           credential,
@@ -217,6 +239,10 @@ export async function startServer({ port = 8787 } = {}) {
         });
         if (!result.verified) {
           fail(response, 400, 'sign-in rejected');
+          return;
+        }
+        if (!ceremonyIsValid(session, ceremony)) {
+          fail(response, 400, 'ceremony canceled');
           return;
         }
         credential.counter = result.authenticationInfo.newCounter;
