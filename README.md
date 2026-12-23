@@ -6,7 +6,7 @@ It does not create, store, export, or sign with credentials. Plugin registration
 
 ## Build
 
-Run `scripts/build.ps1`. The build requires Visual Studio 2022 Build Tools with the C++ workload and a Windows 11 SDK. The package script additionally requires `MakeAppx.exe` from Windows SDK 10.0.26100.7175 or later.
+Run `scripts/build.ps1`. The build requires Visual Studio 2022 Build Tools with the C++ workload and a Windows 11 SDK. On a clean checkout it first downloads the NuGet packages pinned in `build/AeDaeManagementApp.packages.lock.json`, so it needs network access. The package script additionally requires `MakeAppx.exe` from Windows SDK 10.0.26100.7175 or later.
 
 ## Security boundary
 
