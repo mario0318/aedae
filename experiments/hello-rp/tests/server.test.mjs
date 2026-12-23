@@ -93,11 +93,29 @@ test('body and content type are bounded', async () => {
   assert.equal(wrongType.status, 400);
 });
 
+test('only direct or same-origin page loads create a session', async () => {
+  for (const site of ['cross-site', 'same-site']) {
+    // More requests than the session limit: none of them may use up a slot.
+    for (let i = 0; i < 130; i++) {
+      const page = await fetch(origin, { headers: { 'Sec-Fetch-Site': site } });
+      assert.equal(page.status, 200);
+      assert.equal(page.headers.get('set-cookie'), null);
+      await page.arrayBuffer();
+    }
+  }
+  for (const site of ['none', 'same-origin']) {
+    const page = await fetch(origin, { headers: { 'Sec-Fetch-Site': site } });
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('set-cookie'), /^aedae_demo=/);
+  }
+});
+
 const sha256 = (data) => createHash('sha256').update(data).digest();
 
-// Minimal ES256 software authenticator with ephemeral keys, so verification can really succeed.
-function authenticator() {
-  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+// Minimal software authenticator with ephemeral keys, so verification can really succeed.
+// ES256 by default; 'ed25519' supports registration only.
+function authenticator(type = 'ec') {
+  const { publicKey, privateKey } = generateKeyPairSync(type, { namedCurve: 'P-256' });
   const jwk = publicKey.export({ format: 'jwk' });
   const rawID = randomBytes(32);
   const id = rawID.toString('base64url');
@@ -114,9 +132,14 @@ function authenticator() {
       const authData = Buffer.concat([
         header(0x45, 0), // user present, user verified, attested credential data
         Buffer.alloc(16), Buffer.from([0, rawID.length]), rawID,
-        // COSE key: {1: 2 (EC2), 3: -7 (ES256), -1: 1 (P-256), -2: x, -3: y}
-        Buffer.from('a5010203262001215820', 'hex'), Buffer.from(jwk.x, 'base64url'),
-        Buffer.from('225820', 'hex'), Buffer.from(jwk.y, 'base64url'),
+        ...(type === 'ec' ? [
+          // COSE key: {1: 2 (EC2), 3: -7 (ES256), -1: 1 (P-256), -2: x, -3: y}
+          Buffer.from('a5010203262001215820', 'hex'), Buffer.from(jwk.x, 'base64url'),
+          Buffer.from('225820', 'hex'), Buffer.from(jwk.y, 'base64url'),
+        ] : [
+          // COSE key: {1: 1 (OKP), 3: -8 (EdDSA), -1: 6 (Ed25519), -2: x}
+          Buffer.from('a4010103272006215820', 'hex'), Buffer.from(jwk.x, 'base64url'),
+        ]),
       ]);
       // CBOR: {"fmt": "none", "attStmt": {}, "authData": bytes}
       const attestationObject = Buffer.concat([
@@ -151,6 +174,15 @@ async function options(kind, cookie) {
 async function status(cookie) {
   return (await post('/api/status', cookie)).json();
 }
+
+test('registration rejects an algorithm that was not offered', async () => {
+  const cookie = await session();
+  const offered = await options('register', cookie);
+  assert.deepEqual(offered.pubKeyCredParams.map((item) => item.alg), [-7, -257]);
+  const result = await post('/api/register/verify', cookie, authenticator('ed25519').register(offered));
+  assert.equal(result.status, 400);
+  assert.deepEqual(await status(cookie), { registered: false, authenticated: false });
+});
 
 async function registeredSession() {
   const cookie = await session();
@@ -216,7 +248,13 @@ async function verifyInterruptedDuringCrypto(kind, cookie, body, interrupt) {
   }
 }
 
-const canceled = { status: 400, body: { error: 'ceremony canceled' } };
+const invalidated = { status: 400, body: { error: 'ceremony canceled or expired' } };
+
+// Moves the server's clock just past the two-minute challenge lifetime for the rest of the test.
+function expireChallenge(t) {
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + 2 * 60_000 + 1000);
+}
 
 for (const [phase, verifyInterrupted] of [
   ['the request body is pending', verifyInterruptedDuringBody],
@@ -225,20 +263,21 @@ for (const [phase, verifyInterrupted] of [
   for (const [event, interruptWith] of [
     ['cancel', async (cookie) => assert.equal((await post('/api/cancel', cookie)).status, 200)],
     ['a replacement ceremony', (cookie, kind) => options(kind, cookie)],
+    ['challenge expiry', (cookie, kind, t) => expireChallenge(t)],
   ]) {
-    test(`${event} invalidates registration while ${phase}`, async () => {
+    test(`${event} invalidates registration while ${phase}`, async (t) => {
       const cookie = await session();
       const answer = authenticator().register(await options('register', cookie));
-      const result = await verifyInterrupted('register', cookie, answer, () => interruptWith(cookie, 'register'));
-      assert.deepEqual(result, canceled);
+      const result = await verifyInterrupted('register', cookie, answer, () => interruptWith(cookie, 'register', t));
+      assert.deepEqual(result, invalidated);
       assert.deepEqual(await status(cookie), { registered: false, authenticated: false });
     });
 
-    test(`${event} invalidates sign-in while ${phase}`, async () => {
+    test(`${event} invalidates sign-in while ${phase}`, async (t) => {
       const { cookie, device } = await registeredSession();
       const answer = device.authenticate(await options('authenticate', cookie), 5);
-      const result = await verifyInterrupted('authenticate', cookie, answer, () => interruptWith(cookie, 'authenticate'));
-      assert.deepEqual(result, canceled);
+      const result = await verifyInterrupted('authenticate', cookie, answer, () => interruptWith(cookie, 'authenticate', t));
+      assert.deepEqual(result, invalidated);
       assert.deepEqual(await status(cookie), { registered: true, authenticated: false });
       // A lower counter is accepted only if the interrupted ceremony did not store its counter of 5.
       const next = device.authenticate(await options('authenticate', cookie), 3);

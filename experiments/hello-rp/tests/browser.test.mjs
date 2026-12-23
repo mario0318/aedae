@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { withServerAndBrowser } from './harness.mjs';
@@ -133,5 +134,47 @@ test('virtual browser registers, authenticates, and rejects adversarial response
     await pageC.waitForFunction(() => document.getElementById('status').textContent.includes('Signed in with'), null, { timeout: 5000 }).catch(async () => {
       throw new Error(`UI authentication: ${await pageC.locator('#status').textContent()}`);
     });
+  });
+});
+
+test('another site cannot replace a session or use up the session limit', async () => {
+  assert.ok(executablePath, 'Chrome or Edge is required; do not silently skip this gate');
+  await withServerAndBrowser(() => chromium.launch({ executablePath, headless: true }), async ({ browser, origin }) => {
+    // 127.0.0.1 is a different site from localhost, so the browser treats this page as cross-site.
+    // It makes more requests than the 128-session limit.
+    const hostile = createServer((request, response) => {
+      response.setHeader('Content-Type', 'text/html');
+      response.end(`<a id="link" href="${origin}/">link</a><script>
+        let settled = 0;
+        for (let i = 0; i < 130; i++) {
+          const image = new Image();
+          image.onload = image.onerror = () => { if (++settled === 130) document.title = 'done'; };
+          image.src = '${origin}/?' + i;
+        }
+      </script>`);
+    });
+    await new Promise((resolve) => hostile.listen(0, '127.0.0.1', resolve));
+    try {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      const sessionCookie = async () => (await context.cookies(origin)).find((item) => item.name === 'aedae_demo')?.value;
+      await page.goto(origin);
+      const original = await sessionCookie();
+      assert.ok(original);
+
+      await page.goto(`http://127.0.0.1:${hostile.address().port}/`);
+      await page.waitForFunction(() => document.title === 'done', null, { timeout: 45_000 });
+      await page.click('#link');
+      await page.waitForURL(`${origin}/`);
+      assert.equal(await sessionCookie(), original);
+      assert.equal((await post(page, '/api/status')).status, 200);
+
+      const visitor = await (await browser.newContext()).newPage();
+      assert.equal((await visitor.goto(origin)).status(), 200);
+      assert.equal((await post(visitor, '/api/status')).status, 200);
+    } finally {
+      hostile.closeAllConnections();
+      await new Promise((resolve) => hostile.close(resolve));
+    }
   });
 });

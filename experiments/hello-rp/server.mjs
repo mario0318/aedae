@@ -14,6 +14,7 @@ const sessionLifetimeMs = 15 * 60_000;
 const challengeLifetimeMs = 2 * 60_000;
 const maximumBodyBytes = 64 * 1024;
 const maximumSessions = 128;
+const supportedAlgorithmIDs = [-7, -257]; // ES256, RS256
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
@@ -49,6 +50,14 @@ function getSession(request, sessions) {
   }
   session.expiresAt = Date.now() + sessionLifetimeMs;
   return session;
+}
+
+// Another site's link or image arrives without the SameSite=Strict cookie. Creating a session for it
+// would replace the visitor's session or use up the session limit. Browsers always send this header
+// to localhost; clients that omit it are not browsers acting for another site.
+function mayCreateSession(request) {
+  const site = request.headers['sec-fetch-site'];
+  return site === undefined || site === 'none' || site === 'same-origin';
 }
 
 function newSession(response, sessions) {
@@ -92,13 +101,13 @@ function consumePending(session, kind) {
   const pending = session.pending;
   session.pending = null;
   if (!pending || pending.kind !== kind || pending.expiresAt < Date.now()) return null;
-  return { challenge: pending.challenge, generation: session.ceremonyGeneration };
+  return { challenge: pending.challenge, expiresAt: pending.expiresAt, generation: session.ceremonyGeneration };
 }
 
-// Verification awaits after consuming its challenge, so a cancel or a replacement ceremony can
-// happen in between. Check this again, with no await afterwards, before changing session state.
+// Verification awaits after consuming its challenge, so a cancel, a replacement ceremony or expiry
+// can happen in between. Check this again, with no await afterwards, before changing session state.
 function ceremonyIsValid(session, ceremony) {
-  return session.ceremonyGeneration === ceremony.generation;
+  return session.ceremonyGeneration === ceremony.generation && ceremony.expiresAt >= Date.now();
 }
 
 export async function startServer({ port = 8787 } = {}) {
@@ -113,7 +122,7 @@ export async function startServer({ port = 8787 } = {}) {
       }
       const path = new URL(request.url, origin).pathname;
       if (request.method === 'GET' && assets.has(path)) {
-        if (path === '/' && !getSession(request, sessions) && !newSession(response, sessions)) {
+        if (path === '/' && !getSession(request, sessions) && mayCreateSession(request) && !newSession(response, sessions)) {
           fail(response, 503, 'demo is full');
           return;
         }
@@ -132,7 +141,7 @@ export async function startServer({ port = 8787 } = {}) {
       }
       const session = getSession(request, sessions);
       if (!session) {
-        fail(response, 401, 'open the demo page first');
+        fail(response, 401, 'open the demo page from the address bar first');
         return;
       }
       if (path === '/api/status') {
@@ -152,7 +161,7 @@ export async function startServer({ port = 8787 } = {}) {
           userName: 'local-demo',
           userID: session.userID,
           attestationType: 'none',
-          supportedAlgorithmIDs: [-7, -257],
+          supportedAlgorithmIDs,
           excludeCredentials: [...session.credentials.values()].map((item) => ({ id: item.id, transports: item.transports })),
           authenticatorSelection: {
             authenticatorAttachment: 'platform',
@@ -174,7 +183,7 @@ export async function startServer({ port = 8787 } = {}) {
         }
         const body = await readJSON(request);
         if (!ceremonyIsValid(session, ceremony)) {
-          fail(response, 400, 'ceremony canceled');
+          fail(response, 400, 'ceremony canceled or expired');
           return;
         }
         const result = await verifyRegistrationResponse({
@@ -182,6 +191,7 @@ export async function startServer({ port = 8787 } = {}) {
           expectedChallenge: ceremony.challenge,
           expectedOrigin: origin,
           expectedRPID: rpID,
+          supportedAlgorithmIDs,
           requireUserVerification: true,
         });
         const credential = result.registrationInfo?.credential;
@@ -190,7 +200,7 @@ export async function startServer({ port = 8787 } = {}) {
           return;
         }
         if (!ceremonyIsValid(session, ceremony)) {
-          fail(response, 400, 'ceremony canceled');
+          fail(response, 400, 'ceremony canceled or expired');
           return;
         }
         session.credentials.set(credential.id, credential);
@@ -221,7 +231,7 @@ export async function startServer({ port = 8787 } = {}) {
         }
         const body = await readJSON(request);
         if (!ceremonyIsValid(session, ceremony)) {
-          fail(response, 400, 'ceremony canceled');
+          fail(response, 400, 'ceremony canceled or expired');
           return;
         }
         const credential = typeof body.id === 'string' ? session.credentials.get(body.id) : null;
@@ -242,7 +252,7 @@ export async function startServer({ port = 8787 } = {}) {
           return;
         }
         if (!ceremonyIsValid(session, ceremony)) {
-          fail(response, 400, 'ceremony canceled');
+          fail(response, 400, 'ceremony canceled or expired');
           return;
         }
         credential.counter = result.authenticationInfo.newCounter;

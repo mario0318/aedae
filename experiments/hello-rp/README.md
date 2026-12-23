@@ -32,5 +32,6 @@ credential keys, and counters in memory for the life of the process. It is
 not a production authentication server: no account bootstrap, persistence,
 rate limits, recovery, or deployment is provided.
 At 128 active sessions the demo refuses new sessions until one expires; it
-does not evict an active session. Its HTTP loopback cookie is intentionally
+does not evict an active session. A link from another site opens the page but
+does not start a session; enter the URL in the address bar instead. Its HTTP loopback cookie is intentionally
 not a production HTTPS cookie policy.

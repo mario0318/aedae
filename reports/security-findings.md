@@ -154,3 +154,80 @@ is the override guard test described above. It correctly noted that RSA key
 generation makes the fixtures random, so "deterministic tests" overstated the
 acceptance wording; the T-024 entry now says the tests use freshly generated
 keys. No security defect or scope violation was found.
+
+## PR #8 — security review at `00847b4`
+
+Reviewed: 2026-12-22 (Claude), full diff against base `46c20ef` (28 files).  
+Disposition: no critical, high or medium findings. APPROVE_WITH_CONDITIONS for the
+isolated T-023/T-024 experiments only. This does not approve deployment, T-014,
+T-015 or T-019.
+
+**Independence limit:** the reviewer also wrote the ceremony-generation fix in
+`00847b4`. Its review here is a self-review; someone else must review that commit.
+
+### Findings
+
+1. **Low — challenge expiry is checked only when verification starts.**
+   Affected: `experiments/hello-rp/server.mjs`, `consumePending` and `ceremonyIsValid`.
+   Condition: a client holding the session starts a verify request within the
+   two-minute limit and finishes sending its body later. With the clock advanced four
+   minutes, registration returned `200 verified: true`. Node's default 300-second
+   request timeout bounds the delay. A valid authenticator response is still needed.
+   Remediation: keep `expiresAt` on the ceremony and check it in `ceremonyIsValid`.
+   Verify: a paused-body test past the limit returns 400 for both verify routes.
+2. **Low — another website can disrupt the demo.**
+   Affected: `experiments/hello-rp/server.mjs`, `GET /` and `newSession`.
+   Condition: `SameSite=Strict` withholds the cookie on cross-site requests, so each
+   one creates a session. In Chromium, a cross-site page (served from `127.0.0.1`)
+   filled all 128 slots, after which new visitors got 503. A cross-site link also
+   replaced the existing session cookie, losing the registration. No data is
+   exposed and sign-in is not bypassed. Public-to-loopback browser protections
+   were not tested. The earlier review accepted the cap, not this cross-site trigger.
+   Remediation: create sessions only when `Sec-Fetch-Site` is `none` or
+   `same-origin`, and otherwise serve no session; or document the limit.
+   Verify: repeat the cross-site flood and link tests; the session and capacity survive.
+3. **Low — the registration algorithm list is not enforced.**
+   Affected: `experiments/hello-rp/server.mjs`, `/api/register/verify`.
+   Condition: options offer ES256 and RS256, but an EdDSA credential was accepted,
+   because `supportedAlgorithmIDs` is not passed to verification and the library
+   default applies. EdDSA is not itself weak; the policy just is not enforced.
+   Remediation: use one shared list for both calls.
+   Verify: an EdDSA registration returns 400.
+
+### Approval gates
+
+- The code-owner approval on PR #8 names `2a05d692a2`. Eight files have changed
+  since, including `server.mjs`. The current head needs a new owner approval.
+- The T-023 approval above is dated 2026-09-28 and predates `00847b4`.
+- PR #8 is stacked on PR #7, whose independent T-014 review is still open.
+
+### Evidence
+
+- No protected contract file, `AGENTS.md`, `.github`, `src/`, `web/` or spec file
+  changes. The four protected SHA-256 values match the T-014 packet.
+- `npm test`: hello-rp 15/15, signature lab 6/6. `npm audit`: zero advisories.
+  All lockfile entries resolve to npmjs with integrity hashes and no install scripts.
+- Checked without finding a defect: Host and Origin checks, path handling, one-use and
+  session-bound challenges, body limits, aborted requests, response headers, page script,
+  the signature lab, and a pattern scan for committed secrets.
+- Cancel cannot interleave with options generation in the installed library: 0 of 100
+  calls outlived an event-loop turn.
+- Not tested: a real Windows Hello device. The native build was not rerun.
+
+### Remediation of the PR #8 findings
+
+Date: 2026-12-22. Status: all three fixed in the working copy; independent review pending.
+The author of the fixes also wrote the review above, so this is not an approval.
+
+1. Challenge expiry: `ceremonyIsValid` now also checks `expiresAt`, after the body is
+   read and again before state changes. Four tests cover both routes in both phases.
+2. Cross-site disruption: `GET /` creates a session only when `Sec-Fetch-Site` is `none`,
+   `same-origin` or absent. Absent is allowed because browsers always send the header to
+   localhost; a local non-browser process can still fill the 128 slots. A first visit
+   through another site's link now shows the page without a session (see the README).
+   An HTTP test and a real-browser flood and link test cover it.
+3. Algorithm policy: one ES256/RS256 list is used for options and verification. A test
+   rejects an EdDSA registration.
+
+Evidence: each new test fails on the `00847b4` server. The hello-rp suite passes 22/22,
+including the virtual authenticator flow.
