@@ -49,6 +49,33 @@ foreach ($failingStep in @('restore', 'build')) {
     }
     Write-Output "PASS $failingStep failure stops the wrapper and preserves exit code"
 }
+# vswhere finds no 2022 instance: use Build Tools on disk only if the v143 toolset is there too.
+foreach ($hasToolset in @($true, $false)) {
+    $root = Join-Path $fixtureRoot "unregistered-$hasToolset"
+    $scripts = Join-Path $root 'scripts'
+    $buildTools = Join-Path $root 'BuildTools'
+    $bin = Join-Path $buildTools 'MSBuild\Current\Bin'
+    New-Item -ItemType Directory -Path $scripts, $bin -Force | Out-Null
+    if ($hasToolset) { New-Item -ItemType Directory -Path (Join-Path $buildTools 'MSBuild\Microsoft\VC\v170\Platforms\x64\PlatformToolsets\v143') | Out-Null }
+    foreach ($gate in @('verify-webauthnplugin-contract.ps1', 'test-webauthnplugin-contract-guard.ps1')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fixtures/gate-success.ps1') -Destination (Join-Path $scripts $gate)
+    }
+    $query = Join-Path $root 'query.txt'
+    $fakeVswhere = Join-Path $root 'vswhere.cmd'
+    Set-Content -LiteralPath $fakeVswhere -Value @('@echo off', ">`"$query`" echo %*")
+    # A copied system program stands in for MSBuild.exe; whoami rejects the arguments and exits 1.
+    Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\whoami.exe') -Destination (Join-Path $bin 'MSBuild.exe')
+    $source = Get-Content -LiteralPath (Join-Path $repo 'scripts/build.ps1') -Raw
+    $installedTools = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools'
+    if (-not $source.Contains($installedTools)) { throw 'build.ps1 no longer uses the expected Build Tools path; update this test' }
+    Set-Content -LiteralPath (Join-Path $scripts 'build.ps1') -Value $source.Replace($installed, $fakeVswhere).Replace($installedTools, $buildTools)
+    $output = (& $powershell -NoProfile -File (Join-Path $scripts 'build.ps1') -Configuration Debug 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 1) { throw "Unregistered Build Tools case returned $LASTEXITCODE, expected 1" }
+    if ((Get-Content -LiteralPath $query -Raw) -notmatch '17\.0,18\.0') { throw 'vswhere was not limited to Visual Studio 2022' }
+    $refused = $output -match 'v143'
+    if ($refused -eq $hasToolset) { throw "Unregistered Build Tools (toolset present: $hasToolset) took the wrong path: $output" }
+    Write-Output "PASS unregistered Build Tools with toolset present: $hasToolset"
+}
 Write-Output "Synthetic build-gate fixtures retained at $fixtureRoot"
 # Failures above throw. Without this, callers inherit the last simulated failure's exit code.
 exit 0
