@@ -2,6 +2,9 @@
 
 - Status: **ACCEPTED**
 - Date: 2026-08-29
+- Amended: 2026-12-24 by the human owner, after Microsoft removed the `EXPERIMENTAL_` prefix from v2.
+  Changes the ban's wording, rationale 1, 5 and 6, and revisit trigger 2. Reasoning:
+  `reports/ADR-001-amendment-draft-2026-12-24.md`
 - Deciders: Human owner (R3 Labs), Architect, Security
 - Supersedes: nothing
 - Related: T-014, T-015, T-016, `security.md`, `reports/contract-security-review.md`,
@@ -26,8 +29,11 @@ The experimental v2 declarations (`EXPERIMENTAL_WebAuthNPluginAddAuthenticator2`
 
 ## Decision
 
-**Experimental v2 APIs are not adopted.** They remain compile-time prohibited. No task may
-reference, link, probe, or conditionally compile against an `EXPERIMENTAL_`-prefixed symbol.
+**The WebAuthn plugin v2 APIs are not adopted, with or without the `EXPERIMENTAL_` prefix.** This
+covers `WebAuthNPluginAddAuthenticator2`, `WebAuthNPluginPerformUserVerification2`,
+`WebAuthNPluginUpdateAuthenticatorDetails2` and their option structures. No task may reference,
+link, probe, look up at run time, or conditionally compile against them. Any other
+`EXPERIMENTAL_`-prefixed symbol remains prohibited.
 
 **The protocol lane is paused, not cancelled.** T-015, T-016, T-004, T-007, T-008, and T-009 are
 blocked on an external dependency: a documented or reliably determined operation-signing envelope.
@@ -37,9 +43,9 @@ non-credential test data. They do not depend on the envelope question.
 
 ## Rationale
 
-1. **v2 does not solve the problem, it relocates it.** The `EXPERIMENTAL_` prefix is the platform
-   vendor reserving the right to change or remove the ABI without notice. A security product whose
-   signature-verification path depends on such a symbol has no supportable release.
+1. **v2 does not solve the problem.** It does not define the byte sequence the platform signs for an
+   operation request, so T-015 stays blocked whether or not v2 is adopted. This does not depend on
+   whether Microsoft calls the API stable.
 
 2. **v2 adds risk to the exact invariant being rescued.** Its user-verification request accepts a
    caller-supplied buffer to sign without hashing, and it changes CLSID and transaction-ID pointer
@@ -52,6 +58,13 @@ non-credential test data. They do not depend on the envelope question.
 
 4. **Pausing is cheap.** The local lane is roughly half the remaining v1 work and is entirely
    independent of the envelope.
+
+5. **There is no demonstrated need.** T-019 found that stable v1 user verification already returns a
+   signature over the request. That is observed in Microsoft's sample, not documented, so it is a
+   reason not to adopt v2 rather than something to build on.
+
+6. **v2 raises the minimum Windows version.** Microsoft lists it from builds 26100.8524 and
+   26200.8524.
 
 ## Consequences
 
@@ -68,7 +81,9 @@ non-credential test data. They do not depend on the envelope question.
 This ADR is reopened, and a fresh security review is required, if any of the following occur:
 
 1. Microsoft documents the operation-signing envelope for stable v1.
-2. The v2 APIs ship without the `EXPERIMENTAL_` prefix in a pinned SDK.
+2. A specific requirement cannot be met with stable v1, **and** a security review closes the
+   unhashed-buffer finding in `reports/contract-security-review.md`. Re-pinning the SDK does not reopen
+   this ADR by itself, but still needs its own contract review under T-014.
 3. The human owner elects to build a **non-production, non-distributed** research prototype on
    v2. Such a prototype requires its own ADR naming exact SDK and Windows build bounds, must not
    be packaged or signed for release, and must not share a source tree with product code.

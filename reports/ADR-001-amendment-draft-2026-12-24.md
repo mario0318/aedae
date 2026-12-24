@@ -1,8 +1,9 @@
 # ADR-001 amendment draft: v2 plugin APIs after they left experimental
 
-- Status: **DRAFT**, not in force until the human owner accepts it
+- Status: **ACCEPTED** by the human owner on 2026-12-24 and applied to `ADR-001-experimental-v2-apis.md`.
+  Kept as the record of the reasoning.
 - Date: 2026-12-24
-- Amends: `ADR-001-experimental-v2-apis.md`, which stays unchanged and in force meanwhile
+- Amends: `ADR-001-experimental-v2-apis.md`
 - Related: T-014, T-015, T-018, T-019, `T-018-sdk-source-options-2026-12-24.md`
 
 ## Why amend it now

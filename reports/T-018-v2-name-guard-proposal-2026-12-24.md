@@ -1,7 +1,7 @@
 # Block the v2 plugin names without their prefix
 
 Date: 2026-12-24
-Status: proposal only. No protected file was changed.
+Status: the owner accepted it on 2026-12-24. It lands through a pull request that needs the owner's approval.
 Covers: the source-scan gap recorded under T-018 on 2026-12-24. Pairs with
 `ADR-001-amendment-draft-2026-12-24.md`.
 
