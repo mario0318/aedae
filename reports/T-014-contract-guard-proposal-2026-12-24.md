@@ -9,8 +9,8 @@ Covers: findings 1 to 3 in the 2026-12-24 T-014 section of `security-findings.md
 - **SDK pin.** Parses each project as XML. It requires exactly one unconditional
   `WindowsTargetPlatformVersion`, and refuses header-path overrides, extra imports and
   `Directory.Build.props`/`.targets` files that MSBuild would import implicitly.
-- **Source scan.** Covers hidden files, every non-Markdown file in `build/` and `tests/`, and
-  root-level MSBuild files. It fails if `src/` is missing.
+- **Source scan.** Covers hidden files, root-level MSBuild files, and every file in `build/` and
+  `tests/` except Markdown and PowerShell, which are not compiled. It fails if `src/` is missing.
 - **MED-02.** A v2 API that loses its `EXPERIMENTAL_` prefix now reports
   `SECURITY CONTRACT CHANGE` instead of a generic missing symbol.
 
@@ -81,7 +81,7 @@ Not run: the full guard and `scripts/build.ps1` with this patch. Both need the p
  }
  function Invoke-AeDaeSourceCheck {
      # ADR-001: EXPERIMENTAL_-prefixed APIs are compile-time prohibited. The header check proves the
-@@ -24,11 +36,15 @@
+@@ -24,11 +36,16 @@
      param([string]$Root)
      $targets = @()
      $srcRoot = Join-Path $Root 'src'
@@ -93,7 +93,8 @@ Not run: the full guard and `scripts/build.ps1` with this patch. Both need the p
 +    foreach ($dir in @('build', 'tests')) {
          $path = Join-Path $Root $dir
 -        if (Test-Path $path) { $targets += Get-ChildItem $path -Recurse -File -Include '*.map', '*.vcxproj', '*.props', '*.def' }
-+        if (Test-Path $path) { $targets += Get-ChildItem -LiteralPath $path -Recurse -File -Force | Where-Object { $_.Extension -ne '.md' } }
++        # Documentation and PowerShell are not compiled, and the guard tests must name what they reject.
++        if (Test-Path $path) { $targets += Get-ChildItem -LiteralPath $path -Recurse -File -Force | Where-Object { $_.Extension -notin @('.md', '.ps1') } }
      }
 +    $path = Join-Path $Root 'artifacts'
 +    if (Test-Path $path) { $targets += Get-ChildItem $path -Recurse -File -Force -Include '*.map', '*.vcxproj', '*.props', '*.def' }
