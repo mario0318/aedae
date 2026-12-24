@@ -273,7 +273,7 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-018 – Contract verifier follow-ups
 
-- Status: IN_PROGRESS — contract build is green in CI on the pinned SDK; other findings remain
+- Status: IN_REVIEW — all four findings have test or CI evidence on `main`; owner sign-off to close
 - Owner: CODER
 - Scope: Close the non-blocking findings from the T-014 review.
   - **MED-02** — a stabilized (de-prefixed) v2 symbol currently surfaces as
@@ -291,7 +291,7 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
     `*.vcxproj`, `*.props`, `*.def` under `build/` and `artifacts/`. Demonstrated: a probe file
     written to `src/Common/` fails `verify-webauthnplugin-contract.ps1` with
     `Prohibited EXPERIMENTAL_ API reference (ADR-001)`, and both scripts pass on the clean tree.
-    MED-02, MED-03, and MED-04 remain open.
+    MED-02, MED-03, and MED-04 were still open on that date; see the 2026-12-24 status below.
 - Done when: Each finding has a test or pipeline artifact demonstrating closure.
 - **2026-09-11 continuation:** PR #3 adds a pinned, least-privilege Windows CI matrix, repairs the
   unprotected build wrapper's ambient `LASTEXITCODE` handling, and adds two rejection fixtures.
@@ -323,6 +323,17 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   v2 function and structure names with or without the prefix. See
   `reports/T-018-v2-name-guard-proposal-2026-12-24.md`. Hashes (CRLF): `ContractCheck.psm1`
   `8101BEA3...8470`, guard tests `5064360E...4E2E`, manifest `FD235057...CA25`.
+- **2026-12-24 status:** this replaces the "remains blocked" and "still misses" wording above. The SDK
+  source is decided and PRs #12, #13 and #15 are merged.
+  - MED-02: a v2 name without its prefix now fails with `SECURITY CONTRACT CHANGE`, and the guard's
+    negative tests cover it (PRs #12 and #15).
+  - MED-03: hosted CI runs the contract gates, full build and tests in Debug and Release on the pinned
+    SDK (PR #13). `main` now requires those jobs and the four older CI jobs to pass before a merge.
+  - MED-04: no `if (-not $?)` check remains in `scripts/`. `build.ps1` runs each gate in its own
+    process and checks its exit code; `tests/unit/Test-BuildWrapper.ps1` proves that a failure stops
+    the build.
+  - MED-05: done 2026-09-02, and extended by PRs #12 and #15.
+  - Known limit: the scan cannot see a name built from split strings or an export looked up by ordinal.
 
 ### T-025 – Local-lane CI
 
@@ -654,8 +665,8 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-014 – Security review of the WebAuthn Plugin contract
 
-- Status: IN_REVIEW — code-owner sign-off for the current protected-script diff is
-  recorded on PR #7; independent security review remains open. T-017 is closed.
+- Status: IN_REVIEW — the 2026-12-24 fixes are merged with code-owner approval; an independent
+  review of the merged protected files remains open.
 - Approved scope: compiler-bound SDK/header contract integrity plus bootstrap COM lifetime.
 - Explicitly **not** covered: signature-envelope semantics, request authentication, transaction
   state machines, cancellation races, registration, credential handling, signing, Hello, or v2.
@@ -701,6 +712,20 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   pinned SDK. With Debug and Release running in parallel, each failed one VaultStoreTests case
   (`legitimate commit caller succeeds after blocked attack` and `actual commit checkpoint reached`).
   Both passed when run one at a time on the same tree. The Debug cause was not established.
+- **2026-12-24 fix merged:** the owner approved PR #12 and it merged as `810aab9`, so the "pending
+  code-owner approval" wording above is historical. PR #15 (`ba00357`) then changed the module, its
+  tests and the manifest again to reject the unprefixed v2 names, also with owner approval. PR #14
+  changed the VaultStoreTests timing described above. The files to review are now (SHA-256, CRLF):
+  - `scripts/ContractCheck.psm1`
+    `8101BEA334236C5E12F33A45A3D29CB4DFD9AE1B7CF466C59A36F810D0A68470`
+  - `scripts/test-webauthnplugin-contract-guard.ps1`
+    `5064360E4637BD54F959E0D99F69862C3F12850463DAB7B4F2D1E537652D4E2E`
+  - `scripts/verify-webauthnplugin-contract.ps1`
+    `829B4F0D7AB801127CFC5DC9D7544D19996E5D667C3F3BD0D305292065CDC3DF`
+  - `reports/webauthnplugin-abi-manifest.json`
+    `FD235057BD300964FDF7DAB5EE37515EDF63BCA18DFBBAFA016F917915D9CA25`
+- **Remaining for T-014:** someone who did not write these changes reviews those four files and records
+  the result in `reports/security-findings.md`.
 
 ### T-012 – Final security review gate
 
