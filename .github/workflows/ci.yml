@@ -1,5 +1,5 @@
-# Local-lane checks. None of these jobs compiles against the WebAuthn plugin headers, so a green run
-# is not evidence for the pinned SDK contract. See tasks.md T-018 and T-025.
+# A green run is not evidence for the pinned SDK contract: the hosted headers are not the reviewed ones.
+# See tasks.md T-018 and T-025.
 name: CI
 
 on:
@@ -66,8 +66,7 @@ jobs:
       - name: Build wrapper stops when a gate fails
         shell: pwsh
         run: .\tests\unit\Test-BuildWrapper.ps1
-      # Only the projects that include no WebAuthn header. The plugin, the app and the COM harness
-      # stay behind scripts/build.ps1 and its contract gates.
+      # Only the projects that include no WebAuthn header. The rest build in the hosted-sdk job.
       - name: Build vault, key-protection and management-model tests
         id: build
         shell: pwsh
@@ -90,14 +89,21 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: '& ".\artifacts\$env:CONFIGURATION\ManagementModelTests.exe"; exit $LASTEXITCODE'
-      # Informational only: records how the image differs from the reviewed headers (T-018).
-      - name: Report hosted SDK header hashes
-        if: ${{ !cancelled() }}
+
+  hosted-sdk:
+    name: Full build on unreviewed hosted SDK (${{ matrix.configuration }} x64)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    env:
+      CONFIGURATION: ${{ matrix.configuration }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and test a disposable copy
         shell: pwsh
-        run: |
-          $manifest = Get-Content reports\webauthnplugin-abi-manifest.json -Raw | ConvertFrom-Json
-          foreach ($header in $manifest.headers.PSObject.Properties) {
-            $path = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\Include\$($manifest.sdkVersion)\um\$($header.Name)"
-            $actual = if (Test-Path -LiteralPath $path) { (Get-FileHash -LiteralPath $path).Hash } else { 'missing' }
-            Write-Output "$($header.Name): match=$($actual -eq $header.Value) image=$actual"
-          }
+        run: .\tests\hosted-sdk-build.ps1 -Configuration $env:CONFIGURATION
