@@ -69,6 +69,7 @@ jobs:
       # Only the projects that include no WebAuthn header. The plugin, the app and the COM harness
       # stay behind scripts/build.ps1 and its contract gates.
       - name: Build vault, key-protection and management-model tests
+        id: build
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -82,11 +83,11 @@ jobs:
         shell: pwsh
         run: '& ".\artifacts\$env:CONFIGURATION\VaultStoreTests.exe"; exit $LASTEXITCODE'
       - name: Key-protection tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: '& ".\artifacts\$env:CONFIGURATION\KeyProtectionTests.exe"; exit $LASTEXITCODE'
       - name: Management model tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: '& ".\artifacts\$env:CONFIGURATION\ManagementModelTests.exe"; exit $LASTEXITCODE'
       # Informational only: records how the image differs from the reviewed headers (T-018).
