@@ -1,7 +1,7 @@
 # T-018 SDK source options, and what they mean for ADR-001
 
 Date: 2026-12-24
-Status: comparison for the owner's decision. No code, CI, manifest or protected file was changed.
+Status: the owner chose option A. It works in CI, see "Result of option A". No protected file was changed.
 
 ## Short version
 
@@ -46,7 +46,7 @@ file changes. Results from CI and this laptop would describe the same headers.
 
 The verifier reads the standard Windows Kits folder, and the merged T-014 guard rejects project-file
 redirects. CI would need to put the package's files into that folder on the disposable runner before
-running `scripts/build.ps1`, after checking the package hash. This has not been tried. Overlaying
+running `scripts/build.ps1`, after checking the package hash. Overlaying
 only three headers would mix SDK builds, so the package's matching files should be used together.
 
 Cost: one CI pull request, a download of about 160 MB for headers and 53 MB for x64 libraries, and
@@ -70,6 +70,26 @@ Do not use while the repository is public. A pull request from a fork could run 
 
 Would work if a 7705 download is available, but that was not checked. It is heavier than A and has
 no advantage now that the package matches.
+
+## Result of option A
+
+[Run 51553985517](https://github.com/mario0318/aedae/actions/runs/51553985517) at `f11bae0` passed.
+Debug and Release each ran the contract verifier, its negative tests, the full solution build with 0
+warnings, and every test, with 396 PASS lines. That is the same count as the local builds. The
+foreign-owner fixture is still unavailable on the runner (Win32 1307), as it is locally.
+
+`scripts/install-pinned-sdk.ps1` does the swap and refuses to run outside a GitHub-hosted runner. It
+needed three things this comparison had not foreseen:
+
+- `windows-2025` now ships only VS 2026, so the contract job runs on `windows-2022`, which still has
+  VS 2022 and v143. That image will be retired eventually.
+- The package ships contract metadata flat. The script rebuilds the installed layout from the SDK's
+  own manifests. On a scratch copy, all 93 files matched the local 7705 install.
+- The package has no `cppwinrt.exe`, and the image's copy is too new for the 7705 headers. A third
+  pinned package, `Microsoft.Windows.CppWinRT` 2.0.250303.1, supplies the matching version.
+
+The compiler and any SDK tools missing from the packages still come from the hosted image, so the SDK
+headers and libraries are fixed but the whole toolchain is not.
 
 ## What this means for ADR-001
 
@@ -99,15 +119,16 @@ three v2 names directly. This is a protected-file change.
 
 ## Suggested order
 
-1. Approve A, prove it in a CI pull request, and close the SDK-source part of T-018.
+1. Merge the option A pull request, which closes the SDK-source part of T-018.
 2. Extend the source scan to the three unprefixed v2 names.
 3. Prepare B with a contract review and an ADR-001 amendment in the same decision.
 4. Keep the T-019 clarification with Microsoft as the critical path for the protocol lane.
 
 ## Limits of this check
 
-Header hashes were computed from files read out of the NuGet packages by byte range. The full
-packages were not downloaded, so their overall hashes and signatures were not verified. The
+Header hashes were first computed from files read out of the NuGet packages by byte range. CI now
+checks each full package against the SHA-512 that nuget.org publishes. Package signatures were not
+checked separately. The
 comparison covers three headers, not the rest of the SDK. The hosted image moves, and its build
 number comes from the published image inventory.
 

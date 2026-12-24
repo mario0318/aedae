@@ -273,7 +273,7 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-018 – Contract verifier follow-ups
 
-- Status: IN_PROGRESS — CI prepared; hosted SDK drift blocks a green independent run
+- Status: IN_PROGRESS — contract build is green in CI on the pinned SDK; other findings remain
 - Owner: CODER
 - Scope: Close the non-blocking findings from the T-014 review.
   - **MED-02** — a stabilized (de-prefixed) v2 symbol currently surfaces as
@@ -315,6 +315,10 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   `webauthnplugin.h` hash is the same `91E7218...` seen on 2026-09-11. The parts of PR #3 that do not
   need the SDK are covered by T-025. The contract build itself remains blocked on the SDK-source
   decision. A tested patch for MED-02 is in `reports/T-014-contract-guard-proposal-2026-12-24.md`.
+- **2026-12-24 SDK source:** the owner chose Microsoft's hash-pinned 7705 NuGet packages, which hold the
+  exact reviewed headers. The contract gates, full build and tests pass in CI for Debug and Release with
+  no protected file changed. See `reports/T-018-sdk-source-options-2026-12-24.md`. The source scan still
+  misses the unprefixed v2 names; that needs a human-approved change to the protected guard.
 
 ### T-025 – Local-lane CI
 
