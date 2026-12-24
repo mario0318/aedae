@@ -231,3 +231,57 @@ The author of the fixes also wrote the review above, so this is not an approval.
 
 Evidence: each new test fails on the `00847b4` server. The hello-rp suite passes 22/22,
 including the virtual authenticator flow.
+
+## T-014 — 2026-12-24 review of the current protected files
+
+Reviewer: Claude (AI agent), which did not write the reviewed files.
+Disposition: **APPROVE_WITH_REQUIRED_CHANGES**. Findings 1 and 2 are required.
+Scope: contract integrity only, for the four hashes in
+`T-014-current-review-packet-2026-09-28.md`. COM lifetime was not re-reviewed.
+
+The packet's hashes are for CRLF checkouts. An LF checkout gives different values; converting the
+files to CRLF reproduces all four, so this review covers the exact candidate.
+
+The `8ddf603` fix works: an unreadable source file stops the scan. This is now also tested on hosted
+Windows by `tests/source-policy.ps1`. No finding below is present in the repository today; each is a
+change that the guard would fail to stop.
+
+1. **MEDIUM: the SDK pin can be bypassed in a project file.**
+   Affected: `Invoke-AeDaeProjectSdkCheck` in `scripts/ContractCheck.psm1`.
+   Condition: the check is a text match for one exact tag. It accepts an additional
+   `WindowsTargetPlatformVersion` with a `Condition`, a pin inside a comment, a `WindowsSdkDir`
+   override, an extra import, or a parent `Directory.Build.props`. The compiler can then use headers
+   other than the ones hashed. The project files are not in `CODEOWNERS`.
+   Remediation: parse the XML and refuse redirects, as in the proposal.
+   Verify: each case is rejected and the three real projects still pass.
+2. **MEDIUM: the source scan skips files that can be compiled.**
+   Affected: `Invoke-AeDaeSourceCheck`.
+   Condition: a prohibited name in a `.cpp`, `.h` or `.targets` file under `build/`, anything under
+   `tests/`, a root-level MSBuild file or a hidden file is not reported.
+   Remediation: widen the file selection, as in the proposal.
+   Verify: each location is rejected and the clean repository still passes.
+3. **LOW: a missing `src/` directory passes the scan.**
+   Remediation: throw when it is absent.
+   Verify: a root without `src/` is rejected.
+4. **LOW: text matching cannot see assembled names.**
+   Condition: token pasting, split string literals, line splices, or UTF-16 without a byte-order mark.
+   Remediation: accept as a limit, since the guard targets accidental use, or also search the built
+   binaries for the names.
+   Verify: a split-string fixture is found in the binary.
+
+Proposal and test evidence: `T-014-contract-guard-proposal-2026-12-24.md`.
+
+## T-017 — 2026-12-24 branch protection is weaker than recorded
+
+Severity: **HIGH** for governance. No unauthorized change was found.
+
+`T-017-governance-evidence.md` records one required approval and last-push approval on `main`.
+The live settings on 2026-12-24 are `required_approving_review_count: 0` and
+`require_last_push_approval: false`. The other recorded settings are unchanged.
+
+Exploit condition: T-017 found that with zero required approvals, an owner-authored change to a
+protected path reported `CLEAN`. Agents push with the owner's identity, so GitHub may no longer
+block an agent-authored pull request that edits the contract files.
+Remediation (human owner): restore both settings, or record that the weaker rule is accepted.
+Verify: re-read the protection settings and repeat the PR #2 rejection probe.
+No setting was changed and no probe was run in this review.

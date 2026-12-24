@@ -22,6 +22,9 @@ server does not delete it. Each server restart forgets its in-memory public
 credential records, so old test passkeys will no longer authenticate here.
 Manage any real test passkey using your browser or Windows passkey settings.
 
+To test with a Chromium-based browser in another location, or on another operating
+system, set `AEDAE_TEST_BROWSER` to its executable path.
+
 The default `npm test` suite never calls a real authenticator. The browser
 suite uses Chrome DevTools' virtual authenticator and no real Hello prompt.
 Neither suite is evidence of successful real Windows Hello verification.

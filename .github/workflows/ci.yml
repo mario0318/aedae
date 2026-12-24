@@ -1,0 +1,108 @@
+# Local-lane checks. None of these jobs compiles against the WebAuthn plugin headers, so a green run
+# is not evidence for the pinned SDK contract. See tasks.md T-018 and T-025.
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Website
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node build.mjs
+      - run: node test.mjs
+
+  experiments:
+    name: Isolated experiments
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Operation-signature boundary lab
+        working-directory: experiments/operation-signature-boundary
+        run: npm test
+      - name: Install locked Hello RP dependencies
+        working-directory: experiments/hello-rp
+        run: npm ci --ignore-scripts
+      - name: Hello RP experiment (virtual authenticator only)
+        working-directory: experiments/hello-rp
+        run: npm test
+
+  native:
+    name: Native local lane (${{ matrix.configuration }} x64)
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    env:
+      CONFIGURATION: ${{ matrix.configuration }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Source policy
+        shell: pwsh
+        run: .\tests\source-policy.ps1
+      - name: Build wrapper stops when a gate fails
+        shell: pwsh
+        run: .\tests\unit\Test-BuildWrapper.ps1
+      # Only the projects that include no WebAuthn header. The plugin, the app and the COM harness
+      # stay behind scripts/build.ps1 and its contract gates.
+      - name: Build vault, key-protection and management-model tests
+        id: build
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild) { throw 'MSBuild with C++ support was not found.' }
+          foreach ($project in 'VaultStoreTests', 'KeyProtectionTests', 'ManagementModelTests') {
+            & $msbuild "build\$project.vcxproj" "/p:Configuration=$env:CONFIGURATION" '/p:Platform=x64' "/p:SolutionDir=$PWD/" /m /nologo /v:minimal
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Vault store tests
+        shell: pwsh
+        run: '& ".\artifacts\$env:CONFIGURATION\VaultStoreTests.exe"; exit $LASTEXITCODE'
+      - name: Key-protection tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: '& ".\artifacts\$env:CONFIGURATION\KeyProtectionTests.exe"; exit $LASTEXITCODE'
+      - name: Management model tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: '& ".\artifacts\$env:CONFIGURATION\ManagementModelTests.exe"; exit $LASTEXITCODE'
+      # Informational only: records how the image differs from the reviewed headers (T-018).
+      - name: Report hosted SDK header hashes
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $manifest = Get-Content reports\webauthnplugin-abi-manifest.json -Raw | ConvertFrom-Json
+          foreach ($header in $manifest.headers.PSObject.Properties) {
+            $path = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\Include\$($manifest.sdkVersion)\um\$($header.Name)"
+            $actual = if (Test-Path -LiteralPath $path) { (Get-FileHash -LiteralPath $path).Hash } else { 'missing' }
+            Write-Output "$($header.Name): match=$($actual -eq $header.Value) image=$actual"
+          }
+          $plugin = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\Include\$($manifest.sdkVersion)\um\webauthnplugin.h"
+          if (Test-Path -LiteralPath $plugin) {
+            [regex]::Matches((Get-Content -LiteralPath $plugin -Raw), '\b(EXPERIMENTAL_)?WebAuthNPlugin\w+(?=\s*\()') |
+              ForEach-Object Value | Sort-Object -Unique | ForEach-Object { Write-Output "declares $_" }
+          }

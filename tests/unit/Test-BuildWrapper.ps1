@@ -50,3 +50,5 @@ foreach ($failingStep in @('restore', 'build')) {
     Write-Output "PASS $failingStep failure stops the wrapper and preserves exit code"
 }
 Write-Output "Synthetic build-gate fixtures retained at $fixtureRoot"
+# Failures above throw. Without this, callers inherit the last simulated failure's exit code.
+exit 0
