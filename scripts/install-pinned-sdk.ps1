@@ -8,6 +8,23 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
     throw 'install-pinned-sdk.ps1 replaces system SDK files and runs only on a GitHub-hosted runner.'
 }
 
+# The package ships contract metadata flat. An installed SDK keeps it in <contract>\<version> folders, which
+# is where cppwinrt looks, so rebuild that layout from the versions in the SDK's own manifests.
+function Expand-ContractLayout([string]$References, [string[]]$Manifests) {
+    foreach ($manifest in $Manifests) {
+        foreach ($contract in ([xml](Get-Content -LiteralPath $manifest -Raw)).SelectNodes('//*[local-name()="ApiContract"]')) {
+            $name = $contract.GetAttribute('name')
+            $source = Join-Path $References "$name.winmd"
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "The package has no metadata for $name." }
+            $target = Join-Path $References "$name\$($contract.GetAttribute('version'))"
+            New-Item -ItemType Directory -Path $target -Force | Out-Null
+            Move-Item -LiteralPath $source -Destination $target
+        }
+    }
+    $left = @(Get-ChildItem -LiteralPath $References -Filter *.winmd -File)
+    if ($left.Count) { throw "No contract version for: $($left.Name -join ', ')" }
+}
+
 $build = '10.0.26100.7705'
 $sdk = '10.0.26100.0'
 $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
@@ -21,6 +38,7 @@ $packages = @(
             "c\References\$sdk" = "References\$sdk"
             "c\UnionMetadata\$sdk" = "UnionMetadata\$sdk"
             "c\Platforms\UAP\$sdk" = "Platforms\UAP\$sdk"
+            "c\Extension SDKs\WindowsDesktop\$sdk" = "Extension SDKs\WindowsDesktop\$sdk"
         }
         # The package has no cppwinrt.exe, so its tools are copied over the image's instead of replacing them.
         Overlay = @{ "c\bin\$sdk\x64" = "bin\$sdk\x64" }
@@ -53,6 +71,10 @@ foreach ($package in $packages) {
     }
     Write-Output "Verified $($package.Id) $build"
 }
+$content = Join-Path $packages[0].Root 'c'
+Expand-ContractLayout (Join-Path $content "References\$sdk") @(
+    (Join-Path $content "Platforms\UAP\$sdk\Platform.xml"),
+    (Join-Path $content "Extension SDKs\WindowsDesktop\$sdk\SDKManifest.xml"))
 foreach ($package in $packages) {
     foreach ($folder in $package.Folders.GetEnumerator()) {
         $target = Join-Path $kits $folder.Value
