@@ -12,8 +12,16 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Visual Studio Build Tools with C++ support is required.' }
-$msbuild = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
-if (-not $msbuild) { throw 'MSBuild with C++ support was not found.' }
+# The projects pin the v143 toolset, so a newer Visual Studio must not be picked just for being latest.
+$msbuild = & $vswhere -latest -products * -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+if (-not $msbuild) {
+    # Build Tools can be complete on disk but missing from the installer's records.
+    $buildTools = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools'
+    $candidate = Join-Path $buildTools 'MSBuild\Current\Bin\MSBuild.exe'
+    $toolset = Join-Path $buildTools 'MSBuild\Microsoft\VC\v170\Platforms\x64\PlatformToolsets\v143'
+    if ((Test-Path -LiteralPath $candidate -PathType Leaf) -and (Test-Path -LiteralPath $toolset -PathType Container)) { $msbuild = $candidate }
+}
+if (-not $msbuild) { throw 'Visual Studio 2022 MSBuild with the v143 C++ toolset was not found.' }
 # Restore only the project that has NuGet packages. Its project file pins the lock file, locked mode
 # and package folder. A solution-wide restore could leak its state into the other native projects.
 & $msbuild (Join-Path $PSScriptRoot '..\build\AeDaeManagementApp.vcxproj') '/t:Restore' "/p:Configuration=$Configuration" '/p:Platform=x64'
