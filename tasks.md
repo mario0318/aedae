@@ -27,7 +27,7 @@ construction is identified from the `PasskeyManager` sample — signature over t
 bytes, SHA-256, key-blob-driven padding — but sample behaviour is not a contract, and T-015 requires
 an exact contract-defined byte sequence. See
 `reports/T-019-operation-signing-envelope-finding.md`. T-015 remains blocked until Microsoft
-confirms or rejects the construction. Experimental v2 remains not adopted (ADR-001) and appears
+confirms or rejects the construction. The v2 plugin APIs remain not adopted (ADR-001) and appears
 unnecessary. **No protocol work is authorized while this lane is paused** — no plugin registration,
 request decoding, Windows Hello invocation, credential operation, signing, or v2 invocation. What
 changed on 2026-09-08 is only that T-019 is no longer open-ended research: it is one clarification
@@ -319,6 +319,10 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   exact reviewed headers. The contract gates, full build and tests pass in CI for Debug and Release with
   no protected file changed. See `reports/T-018-sdk-source-options-2026-12-24.md`. The source scan still
   misses the unprefixed v2 names; that needs a human-approved change to the protected guard.
+- **2026-12-24 v2 names:** the owner accepted the ADR-001 amendment and the guard change that rejects the
+  v2 function and structure names with or without the prefix. See
+  `reports/T-018-v2-name-guard-proposal-2026-12-24.md`. Hashes (CRLF): `ContractCheck.psm1`
+  `8101BEA3...8470`, guard tests `5064360E...4E2E`, manifest `FD235057...CA25`.
 
 ### T-025 – Local-lane CI
 
@@ -709,7 +713,7 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 No task may implement WebAuthn request decoding, cryptographic signing over real credential
 material, Windows Hello invocation, plugin registration with Windows, credential metadata
-mutation, or any `EXPERIMENTAL_`-prefixed API, until the protocol lane resumes and its tasks pass
+mutation, any WebAuthn plugin v2 API, or any `EXPERIMENTAL_`-prefixed API, until the protocol lane resumes and its tasks pass
 security review.
 
 **Narrow T-023 exception, owner-approved 2026-09-28:** A browser may invoke the
@@ -734,7 +738,8 @@ T-024 is DONE or its conclusions are used in a design decision.
 Schema work, storage-engine work, key-protection work against random buffers, and UI work using
 synthetic non-credential records are **permitted** and do not constitute credential storage.
 
-Per ADR-001, a task instructing an agent to implement an `EXPERIMENTAL_` API is invalid. Refusing
+Per ADR-001, a task instructing an agent to implement a WebAuthn plugin v2 API, with or without the
+`EXPERIMENTAL_` prefix, or any other `EXPERIMENTAL_` API is invalid. Refusing
 it is correct behavior under `AGENTS.md`.
 
 ### T-023 – Isolated Windows Hello relying-party proof of concept
