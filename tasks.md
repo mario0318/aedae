@@ -69,6 +69,9 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   approval and approval by someone other than the latest pusher. Disposable PR #2 then reported
   `BLOCKED` and `REVIEW_REQUIRED` with no status checks. Evidence and the single-identity operating
   constraint are in `reports/T-017-governance-evidence.md`.
+- **2026-12-24 regression:** `main` now requires zero approvals and no last-push approval, so the
+  enforcement above is no longer in place as recorded. The owner must restore it or accept the
+  weaker rule. See `reports/security-findings.md`.
 
 ### T-005 – Vault schema and CRUD
 
@@ -307,6 +310,27 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   not provide the exact three pinned plugin-contract headers. See
   `reports/T-018-immutable-sdk-source-investigation-2026-09-28.md`. Neither
   can be substituted into CI without a new reviewed source decision.
+
+- **2026-12-24 update:** the `windows-2025` image still does not match the reviewed headers, and its
+  `webauthnplugin.h` hash is the same `91E7218...` seen on 2026-09-11. The parts of PR #3 that do not
+  need the SDK are covered by T-025. The contract build itself remains blocked on the SDK-source
+  decision. A tested patch for MED-02 is in `reports/T-014-contract-guard-proposal-2026-12-24.md`.
+
+### T-025 – Local-lane CI
+
+- Status: IN_REVIEW — hosted jobs pass; human approval of the pull request required
+- Owner: CODER
+- Scope: Independent hosted checks for everything that does not compile against the WebAuthn plugin
+  headers. This closes part of T-018 MED-03 without weakening or bypassing the SDK pin.
+- Files: `.github/workflows/ci.yml`, `tests/source-policy.ps1`,
+  `tests/unit/Test-BuildWrapper.ps1`, `experiments/hello-rp/tests/browser.test.mjs` and its README.
+- Done when: the website, both experiments, the source policy, the build-wrapper test, and the vault,
+  key-protection and management-model tests pass on hosted runners in Debug and Release.
+- Not covered: the plugin, app, COM harness, WinUI app and contract gates. A green run is not
+  evidence for the pinned SDK contract and does not close T-018.
+- Evidence (2026-12-24): all four jobs passed at `19c1a61`. This is the first run of the vault and
+  key-protection tests outside the owner's machine. The first run also showed that
+  `Test-BuildWrapper.ps1` returned a simulated failure's exit code after passing; it now returns 0.
 
 ### T-022 – Lifecycle design revision (closes lifecycle review F1–F7, F9–F12)
 
@@ -655,6 +679,10 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   code owner recorded approval in a PR #7 comment at `18b6074`; GitHub does
   not allow the PR author to submit a formal Approve review on their own PR.
   This sign-off does not close the remaining T-014 gates.
+- **2026-12-24 independent review:** `APPROVE_WITH_REQUIRED_CHANGES`. The SDK pin can be bypassed in
+  a project file, and the source scan skips some compilable files. See `reports/security-findings.md`
+  and the tested patch in `reports/T-014-contract-guard-proposal-2026-12-24.md`. T-014 stays open
+  until the code owner applies the fix and the new hashes are reviewed.
 
 ### T-012 – Final security review gate
 

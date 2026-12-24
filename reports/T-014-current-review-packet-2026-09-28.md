@@ -19,6 +19,9 @@ These are the SHA-256 values of the four protected files at that head:
 | `scripts/verify-webauthnplugin-contract.ps1` | `829B4F0D7AB801127CFC5DC9D7544D19996E5D667C3F3BD0D305292065CDC3DF` |
 | `scripts/test-webauthnplugin-contract-guard.ps1` | `718E431841ECAAB1B1F48711F25574ABF2F7D1A81593043C172FFEC65C575CF1` |
 
+These hashes are for CRLF working files (Windows `core.autocrlf=true`). An LF checkout gives
+different values for the same content.
+
 Reproduce the protected diff against the historical main baseline:
 
 ```powershell
