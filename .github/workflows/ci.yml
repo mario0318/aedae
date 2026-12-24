@@ -1,5 +1,5 @@
-# Local-lane checks. None of these jobs compiles against the WebAuthn plugin headers, so a green run
-# is not evidence for the pinned SDK contract. See tasks.md T-018 and T-025.
+# Only the contract job compiles against the pinned WebAuthn plugin headers. The other jobs are
+# local-lane checks and say nothing about the SDK contract. See tasks.md T-018 and T-025.
 name: CI
 
 on:
@@ -106,3 +106,29 @@ jobs:
             [regex]::Matches((Get-Content -LiteralPath $plugin -Raw), '\b(EXPERIMENTAL_)?WebAuthNPlugin\w+(?=\s*\()') |
               ForEach-Object Value | Sort-Object -Unique | ForEach-Object { Write-Output "declares $_" }
           }
+
+  contract:
+    name: Pinned contract build (${{ matrix.configuration }} x64)
+    # windows-2025 now ships only VS 2026; the projects need the v143 toolset from VS 2022.
+    runs-on: windows-2022
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    env:
+      CONFIGURATION: ${{ matrix.configuration }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The image's SDK is a newer build with different headers, so use the reviewed one (T-018).
+      - name: Install the reviewed SDK build
+        shell: pwsh
+        run: .\scripts\install-pinned-sdk.ps1
+      - name: Contract gates, full build and tests
+        shell: pwsh
+        run: .\scripts\build.ps1 -Configuration $env:CONFIGURATION
+      - name: Locked source stops the gates
+        shell: pwsh
+        run: .\tests\contract-locked-propagation.ps1
