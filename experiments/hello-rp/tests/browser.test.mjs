@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { withServerAndBrowser } from './harness.mjs';
 
-const browserPaths = [
+// AEDAE_TEST_BROWSER names a Chromium-based browser outside the default Windows locations. A path
+// that does not exist fails the gate below instead of falling back to another browser.
+const browserPaths = process.env.AEDAE_TEST_BROWSER ? [process.env.AEDAE_TEST_BROWSER] : [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
