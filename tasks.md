@@ -683,6 +683,16 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   a project file, and the source scan skips some compilable files. See `reports/security-findings.md`
   and the tested patch in `reports/T-014-contract-guard-proposal-2026-12-24.md`. T-014 stays open
   until the code owner applies the fix and the new hashes are reviewed.
+- **2026-12-24 fix proposed:** the proposal is applied unchanged on `ce/t014-contract-guard` at the
+  owner's request, pending code-owner approval. New SHA-256 values (CRLF checkout):
+  `scripts/ContractCheck.psm1`
+  `4E17C46FA1B06116FB5D0CA90A821D1166BBBD018B4D2A2DD77991A62E67AD39` and
+  `scripts/test-webauthnplugin-contract-guard.ps1`
+  `8EAFE71EE62ABFF45AE6D9B66A16421DE24EDDDD1F157172EE1EE76D3FCFB6F6`. The manifest and verifier are
+  unchanged. The guard's negative tests and `tests/contract-locked-propagation.ps1` pass against the
+  pinned SDK. With Debug and Release running in parallel, each failed one VaultStoreTests case
+  (`legitimate commit caller succeeds after blocked attack` and `actual commit checkpoint reached`).
+  Both passed when run one at a time on the same tree. The Debug cause was not established.
 
 ### T-012 – Final security review gate
 
