@@ -109,7 +109,8 @@ jobs:
 
   contract:
     name: Pinned contract build (${{ matrix.configuration }} x64)
-    runs-on: windows-2025
+    # windows-2025 now ships only VS 2026; the projects need the v143 toolset from VS 2022.
+    runs-on: windows-2022
     timeout-minutes: 40
     strategy:
       fail-fast: false
