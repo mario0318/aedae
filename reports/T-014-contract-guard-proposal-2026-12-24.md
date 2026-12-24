@@ -39,7 +39,8 @@ Not run: the full guard and `scripts/build.ps1` with this patch. Both need the p
 ## To apply
 
 1. Save the diff below as a file and run `git apply` on it in a human-authored commit.
-2. Add the rejected cases above to `scripts/test-webauthnplugin-contract-guard.ps1`.
+2. The diff also adds negative tests to `scripts/test-webauthnplugin-contract-guard.ps1`. They have
+   been parsed but not run, because they need the pinned SDK headers.
 3. On the machine with the pinned SDK, run `scripts/build.ps1` in Debug and Release, and
    `tests/contract-locked-propagation.ps1`.
 4. Record the new hashes and approve the pull request as code owner.
@@ -101,4 +102,58 @@ Not run: the full guard and `scripts/build.ps1` with this patch. Both need the p
      foreach ($file in $targets) {
          if (Select-String -LiteralPath $file.FullName -Pattern 'EXPERIMENTAL_' -SimpleMatch -Quiet -ErrorAction Stop) {
              throw "Prohibited EXPERIMENTAL_ API reference (ADR-001) in: $($file.FullName)"
+--- a/scripts/test-webauthnplugin-contract-guard.ps1
++++ b/scripts/test-webauthnplugin-contract-guard.ps1
+@@ -4,5 +4,51 @@
+ $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory (Join-Path $temp 'src')|Out-Null;try{Set-Content (Join-Path $temp 'src\Prohibited.cpp') 'HRESULT h = EXPERIMENTAL_WebAuthNPluginAddAuthenticator2(nullptr, nullptr);';try{Invoke-AeDaeSourceCheck $temp;throw 'Expected prohibited EXPERIMENTAL_ reference'}catch{if($_.Exception.Message -notlike 'Prohibited EXPERIMENTAL_ API reference*'){throw}}}finally{Remove-Item $temp -Recurse -Force}
+ $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory (Join-Path $temp 'src')|Out-Null;try{Set-Content (Join-Path $temp 'src\Vault.cpp') '#include "sqlite3.h"';try{Invoke-AeDaeSourceCheck $temp;throw 'Expected prohibited SQLite reference'}catch{if($_.Exception.Message -notlike 'Prohibited SQLite dependency reference*'){throw}}}finally{Remove-Item $temp -Recurse -Force}
+ $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory (Join-Path $temp 'src')|Out-Null;$lock=$null;try{$locked=Join-Path $temp 'src\Locked.cpp';Set-Content $locked '// clean source';$lock=[IO.File]::Open($locked,'Open','Read','None');try{Invoke-AeDaeSourceCheck $temp;throw 'Expected unreadable source to fail closed'}catch{if($_.Exception.Message -like 'Expected unreadable source*' -or $_.Exception.Message -like 'Prohibited*'){throw}}}finally{if($lock){$lock.Dispose()};Remove-Item $temp -Recurse -Force}
++# Redirecting the reviewed SDK headers must fail, whichever MSBuild mechanism is used.
++$pin="<WindowsTargetPlatformVersion>$sdk</WindowsTargetPlatformVersion>"
++$redirects=[ordered]@{
++    'conditional second pin'="$pin<WindowsTargetPlatformVersion Condition=`"true`">10.0.1.0</WindowsTargetPlatformVersion>"
++    'conditional parent'="<PropertyGroup Condition=`"false`">$pin</PropertyGroup>"
++    'commented pin'="<!--$pin-->"
++    'SDK directory override'="$pin<WindowsSdkDir>C:\other</WindowsSdkDir>"
++    'include path override'="$pin<AdditionalIncludeDirectories>C:\other</AdditionalIncludeDirectories>"
++    'extra import'="$pin<Import Project=`"other.props`" />"
++    'implicit import'=$pin
++}
++foreach($case in $redirects.GetEnumerator()){
++    $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory (Join-Path $temp 'build')|Out-Null
++    try{
++        $project=Join-Path $temp 'build\Fixture.vcxproj';Set-Content $project "<Project>$($case.Value)</Project>"
++        if($case.Key -eq 'implicit import'){Invoke-AeDaeProjectSdkCheck @($project) $manifest;Set-Content (Join-Path $temp 'Directory.Build.props') '<Project />'}
++        $message=$null;try{Invoke-AeDaeProjectSdkCheck @($project) $manifest}catch{$message=$_.Exception.Message}
++        if($message -notlike 'Pinned build project*' -and $message -notlike 'Implicit MSBuild import*'){throw "Expected SDK redirect rejection for $($case.Key), got: $message"}
++    }finally{Remove-Item $temp -Recurse -Force}
++}
++# A prohibited name must be found wherever a compiled or build input can live.
++foreach($relative in @('src\hidden.cpp','build\a.cpp','build\a.h','build\a.targets','tests\a.cpp','Directory.Build.targets')){
++    $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));foreach($dir in @('src','build','tests')){New-Item -ItemType Directory (Join-Path $temp $dir)|Out-Null}
++    try{
++        $file=Join-Path $temp $relative;Set-Content $file 'EXPERIMENTAL_WebAuthNPluginAddAuthenticator2(nullptr, nullptr);'
++        if($relative -like '*hidden*'){(Get-Item $file).Attributes='Hidden'}
++        $message=$null;try{Invoke-AeDaeSourceCheck $temp}catch{$message=$_.Exception.Message}
++        if($message -notlike 'Prohibited EXPERIMENTAL_ API reference*'){throw "Expected prohibited reference rejection for $relative, got: $message"}
++    }finally{Remove-Item $temp -Recurse -Force}
++}
++$temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory $temp|Out-Null
++try{$message=$null;try{Invoke-AeDaeSourceCheck $temp}catch{$message=$_.Exception.Message};if($message -notlike 'Source root is missing*'){throw "Expected missing source root rejection, got: $message"}}finally{Remove-Item $temp -Recurse -Force}
++# T-018 MED-02: a stabilized v2 name is a contract change; an absent one is a missing symbol. The
++# temporary manifest pins the mutated copy so that the symbol checks, not the hashes, decide.
++foreach($case in @{stabilized='WebAuthNPluginAddAuthenticator2(';absent='RemovedForTest('}.GetEnumerator()){
++    $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory $temp|Out-Null
++    try{
++        foreach($copy in @('webauthn.h','webauthnplugin.h','pluginauthenticator.h')){Copy-Item (Join-Path $live $copy) (Join-Path $temp $copy)}
++        $header=Join-Path $temp 'webauthnplugin.h';Set-Content $header ((Get-Content $header -Raw).Replace('EXPERIMENTAL_WebAuthNPluginAddAuthenticator2(',$case.Value))
++        $mutated=Get-Content $manifest -Raw|ConvertFrom-Json;$mutated.headers.'webauthnplugin.h'=(Get-FileHash $header -Algorithm SHA256).Hash
++        $mutatedManifest=Join-Path $temp 'manifest.json';$mutated|ConvertTo-Json -Depth 5|Set-Content $mutatedManifest
++        $expected=if($case.Key -eq 'stabilized'){'SECURITY CONTRACT CHANGE:*'}else{'Missing required WebAuthn Plugin API symbol*'}
++        $message=$null;try{Invoke-AeDaeHeaderCheck $temp $mutatedManifest}catch{$message=$_.Exception.Message}
++        if($message -notlike $expected){throw "Expected '$expected' for the $($case.Key) symbol, got: $message"}
++    }finally{Remove-Item $temp -Recurse -Force}
++}
+ Invoke-AeDaeSourceCheck $root
+ Write-Output 'WebAuthn contract guard negative tests passed'
 ```
