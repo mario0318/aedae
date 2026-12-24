@@ -50,5 +50,29 @@ foreach($case in @{stabilized='WebAuthNPluginAddAuthenticator2(';absent='Removed
         if($message -notlike $expected){throw "Expected '$expected' for the $($case.Key) symbol, got: $message"}
     }finally{Remove-Item $temp -Recurse -Force}
 }
+# ADR-001: the v2 names stay prohibited without the prefix, including as a runtime lookup string.
+$temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory (Join-Path $temp 'src')|Out-Null
+try{
+    $file=Join-Path $temp 'src\Lookup.cpp'
+    foreach($name in @('WebAuthNPluginAddAuthenticator','WebAuthNPluginPerformUserVerification','WebAuthNPluginUpdateAuthenticatorDetails','WEBAUTHN_PLUGIN_ADD_AUTHENTICATOR_OPTIONS','WEBAUTHN_PLUGIN_USER_VERIFICATION_REQUEST','WEBAUTHN_PLUGIN_UPDATE_AUTHENTICATOR_DETAILS')){
+        $v2=if($name -clike 'WEBAUTHN_*'){"${name}_2"}else{"${name}2"}
+        Set-Content $file "GetProcAddress(module, `"$name`");";Invoke-AeDaeSourceCheck $temp
+        Set-Content $file "GetProcAddress(module, `"$v2`");"
+        $message=$null;try{Invoke-AeDaeSourceCheck $temp}catch{$message=$_.Exception.Message}
+        if($message -notlike 'Prohibited WebAuthn plugin v2 API reference*'){throw "Expected prohibited v2 reference rejection for $v2, got: $message"}
+    }
+}finally{Remove-Item $temp -Recurse -Force}
+# Each v2 function losing its prefix must be reported as a contract change.
+foreach($name in @('WebAuthNPluginAddAuthenticator2','WebAuthNPluginPerformUserVerification2','WebAuthNPluginUpdateAuthenticatorDetails2')){
+    $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory $temp|Out-Null
+    try{
+        foreach($copy in @('webauthn.h','webauthnplugin.h','pluginauthenticator.h')){Copy-Item (Join-Path $live $copy) (Join-Path $temp $copy)}
+        $header=Join-Path $temp 'webauthnplugin.h';Set-Content $header ((Get-Content $header -Raw).Replace("EXPERIMENTAL_$name(","$name("))
+        $mutated=Get-Content $manifest -Raw|ConvertFrom-Json;$mutated.headers.'webauthnplugin.h'=(Get-FileHash $header -Algorithm SHA256).Hash
+        $mutatedManifest=Join-Path $temp 'manifest.json';$mutated|ConvertTo-Json -Depth 5|Set-Content $mutatedManifest
+        $message=$null;try{Invoke-AeDaeHeaderCheck $temp $mutatedManifest}catch{$message=$_.Exception.Message}
+        if($message -notlike "SECURITY CONTRACT CHANGE:*$name"){throw "Expected a contract change for $name, got: $message"}
+    }finally{Remove-Item $temp -Recurse -Force}
+}
 Invoke-AeDaeSourceCheck $root
 Write-Output 'WebAuthn contract guard negative tests passed'
