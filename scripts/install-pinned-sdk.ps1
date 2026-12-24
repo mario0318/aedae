@@ -32,6 +32,7 @@ $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
 $packages = @(
     @{
         Id = 'microsoft.windows.sdk.cpp'
+        Version = $build
         Sha512 = 'A0nPv2lksYw7XoEWj5ACHaAsN0hs0/ltDRWkGh1hFV7F5jk8wN2GbQKfuULgoeoFaX6IT12BiMw8q9kmCZrEZw=='
         Folders = [ordered]@{
             "c\Include\$sdk" = "Include\$sdk"
@@ -40,17 +41,26 @@ $packages = @(
             "c\Platforms\UAP\$sdk" = "Platforms\UAP\$sdk"
             "c\Extension SDKs\WindowsDesktop\$sdk" = "Extension SDKs\WindowsDesktop\$sdk"
         }
-        # The package has no cppwinrt.exe, so its tools are copied over the image's instead of replacing them.
+        # This package has no cppwinrt.exe, so its tools are copied over the image's instead of replacing them.
         Overlay = @{ "c\bin\$sdk\x64" = "bin\$sdk\x64" }
     },
     @{
         Id = 'microsoft.windows.sdk.cpp.x64'
+        Version = $build
         Sha512 = 'kAwZIjuwwHNAIrY7Vo2b3tl/59kGVyEUVJ94gq4nvIfeWdW66h33iA3blBSKxZUEx9dOS4HM6H+zYXV1ZCHz2w=='
         Folders = [ordered]@{
             'c\um\x64' = "Lib\$sdk\um\x64"
             'c\ucrt\x64' = "Lib\$sdk\ucrt\x64"
         }
         Overlay = @{}
+    },
+    @{
+        # The C++/WinRT version the 7705 headers were generated with. Headers from another version don't compile with them.
+        Id = 'microsoft.windows.cppwinrt'
+        Version = '2.0.250303.1'
+        Sha512 = 'rfnscFmliz4OsAV95SkAaS9YMFrui6cI0mXSc6gRJ5eL65vyWZsAhVthtyXU5usGIGtmiX6urvGuyDlI1gvCkw=='
+        Folders = [ordered]@{}
+        Overlay = @{ 'bin' = "bin\$sdk\x64" }
     }
 )
 
@@ -60,16 +70,16 @@ $ProgressPreference = 'SilentlyContinue'
 # Check every package before changing anything on the machine.
 foreach ($package in $packages) {
     $file = Join-Path $work "$($package.Id).nupkg"
-    $uri = "https://api.nuget.org/v3-flatcontainer/$($package.Id)/$build/$($package.Id).$build.nupkg"
+    $uri = "https://api.nuget.org/v3-flatcontainer/$($package.Id)/$($package.Version)/$($package.Id).$($package.Version).nupkg"
     Invoke-WebRequest -Uri $uri -OutFile $file -MaximumRetryCount 3 -RetryIntervalSec 5
     $actual = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash -LiteralPath $file -Algorithm SHA512).Hash))
-    if ($actual -cne $package.Sha512) { throw "$($package.Id) $build hash mismatch: $actual" }
+    if ($actual -cne $package.Sha512) { throw "$($package.Id) $($package.Version) hash mismatch: $actual" }
     $package.Root = Join-Path $work $package.Id
     [IO.Compression.ZipFile]::ExtractToDirectory($file, $package.Root)
     foreach ($source in @($package.Folders.Keys) + @($package.Overlay.Keys)) {
         if (-not (Test-Path -LiteralPath (Join-Path $package.Root $source) -PathType Container)) { throw "$($package.Id) has no $source folder" }
     }
-    Write-Output "Verified $($package.Id) $build"
+    Write-Output "Verified $($package.Id) $($package.Version)"
 }
 $content = Join-Path $packages[0].Root 'c'
 Expand-ContractLayout (Join-Path $content "References\$sdk") @(
