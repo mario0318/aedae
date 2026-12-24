@@ -39,9 +39,12 @@ blocked by the cloud session's permission check. None of it ran.
 
 - **Do not use a self-hosted runner for T-018 while the repository is public.** Pull requests from
   forks could run code on that machine. This replaces the earlier recommendation in the session.
-- The hosted SDK no longer declares `EXPERIMENTAL_WebAuthNPluginAddAuthenticator2`, although it has
-  the same `10.0.26100.0` version. The hosted CI log lists the names it does declare. This is the
-  T-018 MED-02 case, so re-pinning needs a real contract review rather than new hashes.
+- **Microsoft has stabilized the v2 plugin APIs in the newer `10.0.26100.0` headers.** The hosted
+  `webauthnplugin.h` declares `WebAuthNPluginAddAuthenticator2` and
+  `WebAuthNPluginPerformUserVerification2` without the `EXPERIMENTAL_` prefix, and also declares
+  `WebAuthNPluginUpdateAuthenticatorDetails2`. The names come from the CI log at `1e5341e`.
+  This is the T-018 MED-02 case. ADR-001 should be revisited, and re-pinning needs a real contract
+  review rather than new hashes. It does not by itself answer T-019 or permit protocol work.
 - For the same reason, a full hosted build with substituted hashes fails at the symbol check.
 - The T-014 packet's hashes are for CRLF files. An LF checkout gives different values.
 - The hosted runner also hits the Win32 1307 foreign-owner fixture limit.
