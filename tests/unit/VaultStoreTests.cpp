@@ -137,26 +137,55 @@ void ReproduceSubstitution(const fs::path& root, bool requireBlocked = false)
                 "REPRO failed commit deletes substituted temp");
     }
 }
-bool ExternalSwap(const fs::path& path)
+#endif
+struct Child
 {
-    wchar_t exe[32768]{};
-    if (!GetModuleFileNameW(nullptr, exe, 32768)) throw std::runtime_error("swap helper executable");
-    std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --swap \"" +
-        path.wstring() + L".tmp\" \"" + path.wstring() + L".captured\"";
-    STARTUPINFOW si{}; si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
-    Check(CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
-        nullptr, nullptr, &si, &pi) != FALSE, "independent substitution process launched");
-    CloseHandle(pi.hThread);
-    Check(WaitForSingleObject(pi.hProcess, 10000) == WAIT_OBJECT_0, "independent substitution process returned");
-    DWORD code{};
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hProcess);
-    return code == 0;
+    Child(const std::wstring& args)
+    {
+        wchar_t exe[32768]{};
+        GetModuleFileNameW(nullptr, exe, 32768);
+        std::wstring cmd = L"\"" + std::wstring(exe) + L"\" " + args;
+        STARTUPINFOW si{}; si.cb = sizeof(si);
+        if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+            nullptr, nullptr, &si, &pi)) throw std::runtime_error("child create");
+    }
+    DWORD Join()
+    {
+        if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0)
+        {
+            TerminateProcess(pi.hProcess, 90);
+            throw std::runtime_error("child timeout");
+        }
+        DWORD code{}; GetExitCodeProcess(pi.hProcess, &code); return code;
+    }
+    ~Child()
+    {
+        if (WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT)
+        {
+            TerminateProcess(pi.hProcess, 90);
+            WaitForSingleObject(pi.hProcess, 5000);
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+};
+#ifdef AEDAE_VAULT_TEST_HOOKS
+// Process startup is bounded apart from vault work, since a loaded machine can take over 10 seconds
+// to start a child. A child that exits before signalling is reported at once.
+bool AwaitStart(HANDLE started, const Child& child)
+{
+    const HANDLE waits[]{started, child.pi.hProcess};
+    return WaitForMultipleObjects(2, waits, FALSE, 30000) == WAIT_OBJECT_0;
 }
+HANDLE swapGo{};
+HANDLE swapProcess{};
+DWORD swapWait{WAIT_FAILED};
+// Runs inside Commit, so it must not throw: VaultStore reports a foreign exception as VaultError::io.
 void AttemptExternalSubstitution(const char* stage)
 {
-    if (std::string(stage) == "before-rename") swapSucceeded = ExternalSwap(swapPath);
+    if (std::string(stage) == "before-rename" && SetEvent(swapGo))
+        swapWait = WaitForSingleObject(swapProcess, 10000);
 }
 void CommitCallerSubstitutionCases(const fs::path& root)
 {
@@ -176,7 +205,16 @@ void CommitCallerSubstitutionCases(const fs::path& root)
                 Put(swapPath, legacy);
             }
         }
-        swapSucceeded = false;
+        const auto eventName = L"Local\\aedae-swap-" + std::to_wstring(GetCurrentProcessId()) +
+            L"-" + std::to_wstring(action);
+        HANDLE started = CreateEventW(nullptr, TRUE, FALSE, (eventName + L"-started").c_str());
+        swapGo = CreateEventW(nullptr, TRUE, FALSE, (eventName + L"-go").c_str());
+        Check(started && swapGo, "substitution synchronization ready");
+        Child attacker(L"--swap \"" + swapPath.wstring() + L".tmp\" \"" + swapPath.wstring() + L".captured\" \"" +
+            eventName + L"-started\" \"" + eventName + L"-go\"");
+        Check(AwaitStart(started, attacker), "independent substitution process started");
+        swapProcess = attacker.pi.hProcess;
+        swapWait = WAIT_FAILED;
         vault_test::onStage = AttemptExternalSubstitution;
         VaultStatus status;
         switch (action)
@@ -188,7 +226,15 @@ void CommitCallerSubstitutionCases(const fs::path& root)
         default: status = writer.DeleteCredential(Record(44).credential_id); break;
         }
         vault_test::onStage = nullptr;
-        Check(!swapSucceeded, "independent process cannot substitute live temp handle");
+        DWORD swapExit{};
+        GetExitCodeProcess(swapProcess, &swapExit);
+        CloseHandle(started);
+        CloseHandle(swapGo);
+        std::cout << "INFO attacker wait " << swapWait << " exit " << swapExit << ", commit VaultError "
+            << static_cast<int>(status.error) << std::endl;
+        Check(swapWait == WAIT_OBJECT_0, "independent substitution process returned");
+        // 86 means the attack ran and hit the sharing violation. Anything else is not a blocked attack.
+        Check(swapExit == 86, "independent process cannot substitute live temp handle");
         Check(static_cast<bool>(status), "legitimate commit caller succeeds after blocked attack");
         VaultStore reader(swapPath.wstring());
         auto rows = reader.ListCredentials();
@@ -233,38 +279,6 @@ std::wstring LockName(const fs::path& p)
     return L"Global\\AeDaeVault-" + std::to_wstring(info.dwVolumeSerialNumber) + L"-" +
         std::to_wstring(info.nFileIndexHigh) + L"-" + std::to_wstring(info.nFileIndexLow);
 }
-struct Child
-{
-    PROCESS_INFORMATION pi{};
-    Child(const std::wstring& args)
-    {
-        wchar_t exe[32768]{};
-        GetModuleFileNameW(nullptr, exe, 32768);
-        std::wstring cmd = L"\"" + std::wstring(exe) + L"\" " + args;
-        STARTUPINFOW si{}; si.cb = sizeof(si);
-        if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
-            nullptr, nullptr, &si, &pi)) throw std::runtime_error("child create");
-    }
-    DWORD Join()
-    {
-        if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0)
-        {
-            TerminateProcess(pi.hProcess, 90);
-            throw std::runtime_error("child timeout");
-        }
-        DWORD code{}; GetExitCodeProcess(pi.hProcess, &code); return code;
-    }
-    ~Child()
-    {
-        if (WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT)
-        {
-            TerminateProcess(pi.hProcess, 90);
-            WaitForSingleObject(pi.hProcess, 5000);
-        }
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-    }
-};
 
 #ifdef AEDAE_VAULT_TEST_HOOKS
 void CrashTests(const fs::path& root)
@@ -297,13 +311,24 @@ void CrashTests(const fs::path& root)
             const auto eventName = L"Local\\aedae-crash-" + std::to_wstring(GetCurrentProcessId()) +
                 L"-" + std::to_wstring(number);
             HANDLE event = CreateEventW(nullptr, TRUE, FALSE, eventName.c_str());
-            Check(mutex && event, "crash synchronization ready");
+            const auto startedName = eventName + L"-started";
+            HANDLE started = CreateEventW(nullptr, TRUE, FALSE, startedName.c_str());
+            Check(mutex && event && started, "crash synchronization ready");
             const std::string stageText(stage);
             const std::wstring wideStage(stageText.begin(), stageText.end());
             {
                 Child child(L"--crash \"" + path.wstring() + L"\" \"" + wideStage + L"\" \"" +
-                    eventName + L"\" " + (migration ? L"migrate" : L"add"));
-                Check(WaitForSingleObject(event, 10000) == WAIT_OBJECT_0, "actual commit checkpoint reached");
+                    eventName + L"\" " + (migration ? L"migrate" : L"add") + L" \"" + startedName + L"\"");
+                Check(AwaitStart(started, child), "crash child started");
+                const HANDLE waits[]{event, child.pi.hProcess};
+                const DWORD reached = WaitForMultipleObjects(2, waits, FALSE, 10000);
+                if (reached != WAIT_OBJECT_0)
+                {
+                    DWORD code{};
+                    GetExitCodeProcess(child.pi.hProcess, &code);
+                    std::cerr << "INFO crash child wait " << reached << " exit " << code << " stage " << stage << std::endl;
+                }
+                Check(reached == WAIT_OBJECT_0, "actual commit checkpoint reached");
                 // The live writer pins its vault directory against replacement.
                 Check(!MoveFileExW(path.parent_path().c_str(), (root / L"nested-moved").c_str(), 0),
                     "active vault directory cannot be renamed");
@@ -326,6 +351,7 @@ void CrashTests(const fs::path& root)
                 Bytes(path) == (committed ? expected : original), "recovery discards without merge");
             if (migration) Check(static_cast<bool>(writer.Migrate()), "migration restart succeeds");
             else Check(static_cast<bool>(writer.UpdateLastUsed({2, 0}, 9)), "CRUD restart succeeds");
+            CloseHandle(started);
             CloseHandle(event);
             CloseHandle(mutex);
             std::cout << "CRASH " << (migration ? "migration " : "CRUD ") << stage << " verified" << std::endl;
@@ -460,12 +486,21 @@ int wmain(int argc, wchar_t** argv)
     try
     {
 #ifdef AEDAE_VAULT_TEST_HOOKS
-        if (argc == 4 && std::wstring(argv[1]) == L"--swap")
-            return MoveFileExW(argv[2], argv[3], 0) ? 0 : 86;
+        if (argc == 6 && std::wstring(argv[1]) == L"--swap")
+        {
+            HANDLE started = OpenEventW(EVENT_MODIFY_STATE, FALSE, argv[4]);
+            HANDLE go = OpenEventW(SYNCHRONIZE, FALSE, argv[5]);
+            if (!started || !go || !SetEvent(started) || WaitForSingleObject(go, 30000) != WAIT_OBJECT_0) return 87;
+            if (MoveFileExW(argv[2], argv[3], 0)) return 0;
+            return GetLastError() == ERROR_SHARING_VIOLATION ? 86 : 88;
+        }
 #endif
 #ifdef AEDAE_VAULT_TEST_HOOKS
-        if (argc == 6 && std::wstring(argv[1]) == L"--crash")
+        if (argc == 7 && std::wstring(argv[1]) == L"--crash")
         {
+            HANDLE started = OpenEventW(EVENT_MODIFY_STATE, FALSE, argv[6]);
+            if (!started || !SetEvent(started)) return 87;
+            CloseHandle(started);
             const std::wstring stage(argv[3]);
             for (const wchar_t c : stage)
             {
@@ -475,7 +510,7 @@ int wmain(int argc, wchar_t** argv)
             vault_test::readyEvent = argv[4];
             VaultStore writer(argv[2], VaultAccess::writer);
             const auto status = std::wstring(argv[5]) == L"migrate" ? writer.Migrate() : writer.AddCredential(Record(3));
-            return status ? 83 : 84;
+            return status ? 83 : 100 + static_cast<int>(status.error);
         }
 #endif
         if (argc >= 3 && std::wstring(argv[1]) == L"--write")
