@@ -273,7 +273,7 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-018 – Contract verifier follow-ups
 
-- Status: IN_REVIEW — all four findings have test or CI evidence on `main`; owner sign-off to close
+- Status: DONE — all four findings have test or CI evidence on `main`; owner sign-off 2026-12-25
 - Owner: CODER
 - Scope: Close the non-blocking findings from the T-014 review.
   - **MED-02** — a stabilized (de-prefixed) v2 symbol currently surfaces as
@@ -334,10 +334,13 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
     the build.
   - MED-05: done 2026-09-02, and extended by PRs #12 and #15.
   - Known limit: the scan cannot see a name built from split strings or an export looked up by ordinal.
+- **2026-12-25 owner sign-off:** the owner approved closing T-018 on the evidence above. This does not
+  close T-014, whose independent review of the merged guard files is still open. A new finding there
+  is tracked under T-014.
 
 ### T-025 – Local-lane CI
 
-- Status: IN_REVIEW — hosted jobs pass; human approval of the pull request required
+- Status: DONE — merged in PR #10 and running on every push; owner sign-off 2026-12-25
 - Owner: CODER
 - Scope: Independent hosted checks for everything that does not compile against the WebAuthn plugin
   headers. This closes part of T-018 MED-03 without weakening or bypassing the SDK pin.
@@ -350,6 +353,8 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 - Evidence (2026-12-24): all four jobs passed at `19c1a61`. This is the first run of the vault and
   key-protection tests outside the owner's machine. The first run also showed that
   `Test-BuildWrapper.ps1` returned a simulated failure's exit code after passing; it now returns 0.
+- **2026-12-25 owner sign-off:** PR #10 merged as `890a169` at the owner's request, and the owner
+  approved closing this task. The CI run on `main` at `5529846` passed all six jobs.
 
 ### T-022 – Lifecycle design revision (closes lifecycle review F1–F7, F9–F12)
 
