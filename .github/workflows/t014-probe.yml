@@ -1,0 +1,30 @@
+name: T-014 probe (temporary)
+on:
+  push:
+    branches: [ce/wizardly-rubin-cdohc8]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: .\scripts\install-pinned-sdk.ps1
+      - shell: pwsh
+        run: .\scripts\build.ps1 -Configuration Debug
+      - shell: pwsh
+        run: |
+          foreach ($t in Get-ChildItem . -Recurse -Force -File -Filter '*.tlog') { "TLOG $($t.FullName) $($t.Length)" }
+          foreach ($t in Get-ChildItem . -Recurse -Force -File -Filter 'CL*.read.*.tlog') {
+            $l = Get-Content -LiteralPath $t.FullName
+            "== $($t.FullName) lines $($l.Count) bytes $((Get-Content -LiteralPath $t.FullName -AsByteStream -TotalCount 4) -join ',')"
+            $l | Select-String 'webauthn|pluginauthenticator|^\^' | ForEach-Object { "HDR $_" }
+            $l | Where-Object { $_ -like "$PWD\*" } | Sort-Object -Unique | ForEach-Object {
+              $hit = (Test-Path -LiteralPath $_) -and (Select-String -LiteralPath $_ -SimpleMatch -Quiet -Pattern 'EXPERIMENTAL_','sqlite3.h')
+              if ($hit -or $_ -notlike '*\OBJ\*') { "REPO hit=$hit $_" }
+            }
+          }
