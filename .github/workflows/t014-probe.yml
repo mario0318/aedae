@@ -22,7 +22,7 @@ jobs:
       - name: Apply the proposal to this disposable checkout
         shell: pwsh
         run: |
-          git apply --3way reports/T-014-guard-proposal-2026-12-28.patch
+          git apply reports/T-014-guard-proposal-2026-12-28.patch
           if ($LASTEXITCODE -ne 0) { exit 1 }
           git status --short
           foreach ($f in 'scripts\ContractCheck.psm1','scripts\test-webauthnplugin-contract-guard.ps1','scripts\verify-webauthnplugin-contract.ps1','scripts\build.ps1') { "HASH $((Get-FileHash $f).Hash) $f" }
