@@ -733,8 +733,10 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   project changes that compile a different `webauthnplugin.h`, and the source scan still skips files a
   project can compile. Neither is present in the repository. See the 2026-12-28 section of
   `reports/security-findings.md`.
-- **Remaining for T-014:** a tested proposal for findings 1 and 2, applied through a pull request the code
-  owner approves, then a review of the new hashes.
+- **2026-12-28 fix proposed:** `reports/T-014-guard-proposal-2026-12-28.md` covers all five findings and is
+  tested on hosted Windows. No protected file has been changed.
+- **Remaining for T-014:** apply the proposal through a pull request the code owner approves, then have
+  someone other than its author review the new hashes.
 
 ### T-012 – Final security review gate
 
