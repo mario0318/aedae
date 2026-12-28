@@ -52,7 +52,7 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-017 – Contract manifest governance
 
-- Status: DONE — live protection, human-approved bootstrap, and rejection probe verified 2026-09-11
+- Status: REOPENED 2026-12-28; `main` no longer enforces the approval rule verified on 2026-09-11
 - Owner: PACKAGER
 - Priority: **merge-blocker for T-014**
 - Scope: Add `CODEOWNERS` requiring human-owner approval for the pinned ABI manifest and the three
@@ -72,6 +72,9 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 - **2026-12-24 regression:** `main` now requires zero approvals and no last-push approval, so the
   enforcement above is no longer in place as recorded. The owner must restore it or accept the
   weaker rule. See `reports/security-findings.md`.
+- **2026-12-28 reopened:** the live settings are unchanged since that entry. To close this again, restore
+  both settings and repeat the PR #2 rejection probe, or record the owner's decision to accept the weaker
+  rule. No such decision has been made. T-014 is blocked on this task.
 
 ### T-005 – Vault schema and CRUD
 
@@ -670,14 +673,15 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-014 – Security review of the WebAuthn Plugin contract
 
-- Status: IN_REVIEW — the 2026-12-28 review of the merged protected files requires two more guard
-  changes.
+- Status: BLOCKED on T-017; the guard fix is merged and reviewed, but GitHub does not enforce code-owner
+  approval
 - Approved scope: compiler-bound SDK/header contract integrity plus bootstrap COM lifetime.
 - Explicitly **not** covered: signature-envelope semantics, request authentication, transaction
   state machines, cancellation races, registration, credential handling, signing, Hello, or v2.
 - Note: the two HIGH findings belong to T-015 and T-016. Their open status is not a reason to hold
   T-014 open; the original completion criteria were circular and have been narrowed accordingly.
-  T-017's governance/rejection requirement is now satisfied. The current
+  T-017's governance/rejection requirement was met on 2026-09-11 and is
+  unmet again, see T-017. The current
   protected hashes are frozen and code-owner sign-off is recorded. Before
   T-014 can be DONE, independently review that exact diff and reconcile the
   formal report for the limited contract-integrity/bootstrap-lifetime scope.
@@ -733,8 +737,27 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   project changes that compile a different `webauthnplugin.h`, and the source scan still skips files a
   project can compile. Neither is present in the repository. See the 2026-12-28 section of
   `reports/security-findings.md`.
-- **Remaining for T-014:** a tested proposal for findings 1 and 2, applied through a pull request the code
-  owner approves, then a review of the new hashes.
+- **2026-12-28 fix merged and reviewed:** PR #20 merged as `049cd6b` with the code owner's approval at
+  `6550c8b`. It addresses the five findings of the review above, except that nothing checks the manifest's
+  `architecture` field (part of LOW finding 4). The protected files are now (SHA-256, CRLF):
+  - `scripts/ContractCheck.psm1`
+    `8C2E5C5E9305CB3953A47D4515092C9073AED7248A3C236CC141900EA13566F4`
+  - `scripts/test-webauthnplugin-contract-guard.ps1`
+    `25581EE67C23C85BC0B1FDF99B86A5E2DF859273D9B39AA3387CAFFFF54DC636`
+  - `scripts/verify-webauthnplugin-contract.ps1`
+    `DC4AF149B36152D6C07E0E45A91D1513729DDFB7809033B68D099D8B3CB18C62`
+  - `reports/webauthnplugin-abi-manifest.json`
+    `254AB785BFEE62E6097C6AA1A9A45C46045973179A4998DC5AC10C3F862EBD68`
+
+  A Claude session that did not write the fix confirmed these hashes and all 13 changed files at `6550c8b`,
+  with no blocking findings. Its full notes are not published. Debug and Release contract builds passed on
+  hosted Windows for the PR and for `049cd6b`. Both PR logs show that the symbolic link test ran.
+- **COM lifetime:** the same reviewer read the bootstrap code and tested its failure paths and four concurrent
+  threads. It found no lifetime defect, and `src/` has not changed since.
+- **Remaining for T-014:** T-017. Passing checks do not meet that condition.
+- **Known gaps in the guard work:** names built from split strings and lookups by ordinal are an accepted
+  limit. One LOW finding in an unprotected source file is open; it is not a lifetime defect. `build.ps1`,
+  `ci.yml` and `install-pinned-sdk.ps1` are not in `CODEOWNERS`. T-015 and T-016 stay blocked as before.
 
 ### T-012 – Final security review gate
 

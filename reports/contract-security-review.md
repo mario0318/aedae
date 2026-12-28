@@ -17,6 +17,14 @@ exit 1 on a selected locked source file. An independent security review of the
 exact protected files remains open. None of this resumes
 T-015, T-016, T-019, provider registration, or real credential operations.
 
+## 2026-12-28 guard review complete, T-014 blocked on T-017
+
+The review of the exact protected files is done. The merged fix is PR #20 (`049cd6b`). `tasks.md` lists
+the reviewed hashes, the evidence and the known gaps. The pinned-ABI and COM unload findings below are no
+longer pending review for the bootstrap. T-014 stays open because T-017 is not met: GitHub does not
+currently enforce code-owner approval on the protected files. The two HIGH findings stay open under T-015
+and T-016.
+
 ## Contract baseline
 
 - Reviewed SDK: `10.0.26100.0`.
