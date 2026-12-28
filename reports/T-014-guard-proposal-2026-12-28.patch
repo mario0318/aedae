@@ -1,0 +1,405 @@
+diff --git a/scripts/ContractCheck.psm1 b/scripts/ContractCheck.psm1
+index f74d997..184dbc1 100644
+--- a/scripts/ContractCheck.psm1
++++ b/scripts/ContractCheck.psm1
+@@ -1,23 +1,62 @@
+ $ErrorActionPreference = 'Stop'
+ 
++# The only names a pinned project may use. MSBuild has too many ways to redirect headers to list them all,
++# so anything new needs a review here first. MSBuild ignores case; this list does not.
++$AllowedElements = @(
++    'Project', 'Import', 'PropertyGroup', 'ItemGroup', 'ItemDefinitionGroup',
++    'ProjectConfiguration', 'Configuration', 'Platform', 'ProjectGuid', 'Keyword', 'RootNamespace',
++    'WindowsTargetPlatformVersion', 'ConfigurationType', 'UseDebugLibraries', 'PlatformToolset', 'CharacterSet',
++    'OutDir', 'IntDir', 'TargetName', 'ClCompile', 'LanguageStandard', 'WarningLevel', 'TreatWarningAsError',
++    'PreprocessorDefinitions', 'SDLCheck', 'BufferSecurityCheck', 'ControlFlowGuard',
++    'Link', 'SubSystem', 'ModuleDefinitionFile')
++$AllowedAttributes = @('Condition', 'DefaultTargets', 'Include', 'Label', 'Project')
++$RequiredImports = @('$(VCTargetsPath)\Microsoft.Cpp.Default.props', '$(VCTargetsPath)\Microsoft.Cpp.props', '$(VCTargetsPath)\Microsoft.Cpp.targets')
++
+ function Invoke-AeDaeProjectSdkCheck {
+     param([string[]]$ProjectFiles, [string]$ManifestPath)
+-    $manifest = Get-Content $ManifestPath -Raw | ConvertFrom-Json
++    $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+     foreach ($project in $ProjectFiles) {
+         $xml = [xml](Get-Content -LiteralPath $project -Raw)
++        # The pin must be the only one, always apply, and come before the imports that read it.
+         $pins = @($xml.SelectNodes("//*[local-name()='WindowsTargetPlatformVersion']"))
+-        $conditional = @($xml.SelectNodes("//*[local-name()='WindowsTargetPlatformVersion']/ancestor-or-self::*[@Condition]"))
+-        if ($pins.Count -ne 1 -or $conditional.Count -ne 0 -or $pins[0].InnerText.Trim() -ne $manifest.sdkVersion) { throw "Pinned build project targets an unapproved Windows SDK: $project" }
+-        # The hashed headers must be the compiled headers: refuse other ways to redirect them.
+-        $redirects = @($xml.SelectNodes("//*[local-name()='WindowsSdkDir' or local-name()='WindowsSDKVersion' or local-name()='UniversalCRTSdkDir' or local-name()='IncludePath' or local-name()='ExternalIncludePath' or local-name()='AdditionalIncludeDirectories' or local-name()='AdditionalOptions']"))
+-        $imports = @($xml.SelectNodes("//*[local-name()='Import']") | Where-Object { $_.Project -notlike '$(VCTargetsPath)\Microsoft.Cpp.*' })
+-        if ($redirects.Count -ne 0 -or $imports.Count -ne 0) { throw "Pinned build project can redirect the reviewed SDK headers: $project" }
+-        # MSBuild imports these from any parent directory without an Import element.
+-        for ($dir = Split-Path (Resolve-Path -LiteralPath $project).Path -Parent; $dir; $dir = Split-Path $dir -Parent) {
+-            foreach ($name in @('Directory.Build.props', 'Directory.Build.targets')) {
+-                if (Test-Path -LiteralPath (Join-Path $dir $name)) { throw "Implicit MSBuild import can redirect the reviewed SDK headers: $(Join-Path $dir $name)" }
++        $effective = @($xml.SelectNodes("/*[local-name()='Project']/*[local-name()='PropertyGroup'][not(@Condition)]/*[local-name()='WindowsTargetPlatformVersion'][not(@Condition)][not(preceding::*[local-name()='Import'])]"))
++        if ($pins.Count -ne 1 -or $effective.Count -ne 1 -or $pins[0].InnerText.Trim() -cne $manifest.sdkVersion) { throw "Pinned build project targets an unapproved Windows SDK: $project" }
++
++        if ($xml.DocumentType) { throw "Pinned build project declares a document type: $project" }
++        foreach ($node in $xml.SelectNodes('//*')) {
++            if ($AllowedElements -cnotcontains $node.LocalName) { throw "Pinned build project uses an unreviewed element <$($node.LocalName)>: $project" }
++        }
++        foreach ($node in $xml.SelectNodes('//@*')) {
++            if ($AllowedAttributes -cnotcontains $node.Name) { throw "Pinned build project uses an unreviewed attribute '$($node.Name)': $project" }
++        }
++        foreach ($node in $xml.SelectNodes('//@* | //text()')) {
++            if ($node.Value -match '\$\(\s*\[') { throw "Pinned build project uses an MSBuild function: $project" }
++        }
++        $imports = @($xml.SelectNodes("//*[local-name()='Import']"))
++        $paths = @($imports | ForEach-Object { $_.GetAttribute('Project') })
++        if (($paths -join '|') -cne ($RequiredImports -join '|') -or @($imports | Where-Object { $_.Attributes.Count -ne 1 }).Count) { throw "Pinned build project has unreviewed imports: $project" }
++        foreach ($node in $xml.SelectNodes("//*[local-name()='ClCompile']/@Include")) {
++            if ($node.Value -cnotmatch '^\.\.\\(src|tests)\\([\w-][\w.-]*\\)*[\w-][\w.-]*\.cpp\z') { throw "Pinned build project compiles a file outside src and tests, '$($node.Value)': $project" }
++        }
++        foreach ($node in $xml.SelectNodes("//*[local-name()='ProjectConfiguration']/*[local-name()='Platform']")) {
++            if ($node.InnerText -cne $manifest.architecture) { throw "Pinned build project targets an unreviewed architecture: $project" }
++        }
++
++        # MSBuild also reads these without any reference in the project.
++        $item = Get-Item -LiteralPath $project -Force
++        $implicit = @("$($item.FullName).user")
++        $extensions = Join-Path $item.DirectoryName 'obj'
++        if (Test-Path -LiteralPath $extensions) {
++            $implicit += @(Get-ChildItem -LiteralPath $extensions -File -Force | Where-Object { $_.Name -like "$($item.Name).*.props" -or $_.Name -like "$($item.Name).*.targets" } | ForEach-Object { $_.FullName })
++        }
++        for ($dir = $item.DirectoryName; $dir; $dir = Split-Path $dir -Parent) {
++            foreach ($name in @('Directory.Build.props', 'Directory.Build.targets', 'Directory.Build.rsp', 'Directory.Packages.props', 'Directory.Solution.props', 'Directory.Solution.targets', 'before.AeDae.sln.targets', 'after.AeDae.sln.targets')) {
++                $implicit += Join-Path $dir $name
+             }
+         }
++        foreach ($path in $implicit) {
++            if (Test-Path -LiteralPath $path) { throw "Implicit MSBuild import can redirect the reviewed SDK headers: $path" }
++        }
+     }
+ }
+ function Invoke-AeDaeHeaderCheck {
+@@ -29,40 +68,91 @@ function Invoke-AeDaeHeaderCheck {
+     foreach($symbol in @('WEBAUTHN_PLUGIN_ADD_AUTHENTICATOR_OPTIONS','WebAuthNPluginAddAuthenticator(','EXPERIMENTAL_WebAuthNPluginAddAuthenticator2(','WebAuthNPluginPerformUserVerification(','EXPERIMENTAL_WebAuthNPluginPerformUserVerification2(')){if(-not $plugin.Contains($symbol)){throw "Missing required WebAuthn Plugin API symbol: $symbol"}}
+     if(-not $auth.Contains('IPluginAuthenticator')){throw 'Missing IPluginAuthenticator token.'}; $iid='MIDL_INTERFACE("'+$manifest.stableInterface.iid+'")';$start=$auth.IndexOf($iid);if($start -lt 0){throw 'Unexpected IPluginAuthenticator IID declaration.'};$end=$auth.IndexOf('    };',$start);if($end -lt 0){throw 'Unexpected IPluginAuthenticator declaration terminator.'};$body=$auth.Substring($start,$end-$start);$last=-1;foreach($m in $manifest.stableInterface.methods){$p=$body.IndexOf("$m(");if($p -lt 0 -or $p -le $last){throw 'Unexpected IPluginAuthenticator operation method order.'};$last=$p}
+ }
++function Assert-AeDaeNoProhibitedReference {
++    param([string]$Path)
++    if (Select-String -LiteralPath $Path -Pattern 'EXPERIMENTAL_' -SimpleMatch -Quiet -ErrorAction Stop) {
++        throw "Prohibited EXPERIMENTAL_ API reference (ADR-001) in: $Path"
++    }
++    $v2 = @('WebAuthNPluginAddAuthenticator2', 'WebAuthNPluginPerformUserVerification2', 'WebAuthNPluginUpdateAuthenticatorDetails2', 'WEBAUTHN_PLUGIN_ADD_AUTHENTICATOR_OPTIONS_2', 'WEBAUTHN_PLUGIN_USER_VERIFICATION_REQUEST_2', 'WEBAUTHN_PLUGIN_UPDATE_AUTHENTICATOR_DETAILS_2')
++    if (Select-String -LiteralPath $Path -Pattern $v2 -SimpleMatch -Quiet -ErrorAction Stop) {
++        throw "Prohibited WebAuthn plugin v2 API reference (ADR-001) in: $Path"
++    }
++    # ADR-002: SQLite is not an approved dependency.
++    if (Select-String -LiteralPath $Path -Pattern @('sqlite3.h', 'sqlite3.c', 'sqlite3ext.h', 'sqlite-amalgamation') -SimpleMatch -Quiet -ErrorAction Stop) {
++        throw "Prohibited SQLite dependency reference (ADR-002) in: $Path"
++    }
++}
+ function Invoke-AeDaeSourceCheck {
+     # ADR-001: the v2 plugin APIs are prohibited, with or without the EXPERIMENTAL_ prefix. Newer SDKs and
+     # Windows builds expose them unprefixed, so the names are listed here too. The header check proves the
+     # SDK still prefixes them; this proves our own sources never reference one. See
+     # reports/lifecycle-security-review.md F8 and tasks.md T-018 MED-05.
+     param([string]$Root)
+-    $targets = @()
+     $srcRoot = Join-Path $Root 'src'
+     if (-not (Test-Path -LiteralPath $srcRoot -PathType Container)) { throw "Source root is missing: $srcRoot" }
+-    $targets += Get-ChildItem -LiteralPath $srcRoot -Recurse -File -Force
+-    $targets += Get-ChildItem -Path (Join-Path $Root '*') -File -Force -Include '*.sln', '*.props', '*.targets', '*.rsp'
+-    foreach ($dir in @('build', 'tests')) {
+-        $path = Join-Path $Root $dir
+-        # Documentation and PowerShell are not compiled, and the guard tests must name what they reject.
+-        if (Test-Path $path) { $targets += Get-ChildItem -LiteralPath $path -Recurse -File -Force | Where-Object { $_.Extension -notin @('.md', '.ps1') } }
+-    }
+-    $path = Join-Path $Root 'artifacts'
+-    if (Test-Path $path) { $targets += Get-ChildItem $path -Recurse -File -Force -Include '*.map', '*.vcxproj', '*.props', '*.def' }
+-    foreach ($file in $targets) {
+-        if (Select-String -LiteralPath $file.FullName -Pattern 'EXPERIMENTAL_' -SimpleMatch -Quiet -ErrorAction Stop) {
+-            throw "Prohibited EXPERIMENTAL_ API reference (ADR-001) in: $($file.FullName)"
+-        }
+-        foreach ($token in @('WebAuthNPluginAddAuthenticator2', 'WebAuthNPluginPerformUserVerification2', 'WebAuthNPluginUpdateAuthenticatorDetails2', 'WEBAUTHN_PLUGIN_ADD_AUTHENTICATOR_OPTIONS_2', 'WEBAUTHN_PLUGIN_USER_VERIFICATION_REQUEST_2', 'WEBAUTHN_PLUGIN_UPDATE_AUTHENTICATOR_DETAILS_2')) {
+-            if (Select-String -LiteralPath $file.FullName -Pattern $token -SimpleMatch -Quiet -ErrorAction Stop) {
+-                throw "Prohibited WebAuthn plugin v2 API reference (ADR-001) in: $($file.FullName)"
++    $contractHeaders = @('webauthn.h', 'webauthnplugin.h', 'pluginauthenticator.h')
++    $compiled = @('.c', '.cc', '.cpp', '.cxx', '.h', '.hh', '.hpp', '.hxx', '.inl', '.ipp', '.ixx', '.cppm', '.def', '.idl', '.rc', '.asm', '.sln', '.slnx', '.vcxproj', '.props', '.targets', '.rsp', '.user')
++    # external/ may hold untracked reference code. If anything there is compiled, the build record check sees it.
++    $skipped = @('.git', '.vs', 'node_modules', 'external', 'obj')
++    $pending = New-Object System.Collections.Stack
++    $pending.Push((Get-Item -LiteralPath $Root -Force))
++    while ($pending.Count) {
++        $dir = $pending.Pop()
++        $top = $dir.FullName.Substring((Get-Item -LiteralPath $Root -Force).FullName.Length).TrimStart('\', '/').Split([char[]]'\/')[0]
++        foreach ($entry in Get-ChildItem -LiteralPath $dir.FullName -Force) {
++            if ($entry.PSIsContainer) {
++                if ($entry.Name -notin $skipped) { $pending.Push($entry) }
++                continue
+             }
++            if ($top -eq 'artifacts') { $selected = $entry.Extension -in @('.map', '.vcxproj', '.props', '.def') }
++            elseif ($top -eq 'src') { $selected = $true }
++            # Documentation and PowerShell are not build inputs, and the guard tests must name what they reject.
++            elseif ($top -in @('build', 'tests')) { $selected = $entry.Extension -notin @('.md', '.ps1') }
++            else { $selected = $entry.Extension -in $compiled }
++            if (-not $selected) { continue }
++            if ($entry.Name -in $contractHeaders) { throw "Repository copy of a contract header can replace the reviewed one: $($entry.FullName)" }
++            Assert-AeDaeNoProhibitedReference $entry.FullName
+         }
+-        # ADR-002: SQLite is not an approved dependency. The amalgamation may still sit untracked
+-        # under external/, so a prose ban is not enough — fail the build on any reference to it.
+-        foreach ($token in @('sqlite3.h', 'sqlite3.c', 'sqlite3ext.h', 'sqlite-amalgamation')) {
+-            if (Select-String -LiteralPath $file.FullName -Pattern $token -SimpleMatch -Quiet -ErrorAction Stop) {
+-                throw "Prohibited SQLite dependency reference (ADR-002) in: $($file.FullName)"
++    }
++}
++function Invoke-AeDaeIdentifierCheck {
++    param([string]$Root, [string]$ManifestPath)
++    $ids = (Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json).productIdentifiers
++    $path = Join-Path (Join-Path (Join-Path $Root 'src') 'Common') 'Identifiers.h'
++    $code = (Get-Content -LiteralPath $path -Raw) -replace '(?s)/\*.*?\*/', '' -replace '//[^\r\n]*', '' -replace '\s', ''
++    $b = ([guid]$ids.clsid).ToString('N')
++    $tail = @(for ($i = 16; $i -lt 32; $i += 2) { '0x' + $b.Substring($i, 2) }) -join ','
++    $clsid = "CLSIDkPluginClsid={0x$($b.Substring(0, 8)),0x$($b.Substring(8, 4)),0x$($b.Substring(12, 4)),{$tail}};"
++    $aaguid = "kAaguid[]=L`"$($ids.aaguid)`";"
++    foreach ($expected in @($clsid, $aaguid)) {
++        if (-not $code.Contains($expected)) { throw "Product identifier differs from the reviewed manifest in: $path" }
++    }
++}
++function Invoke-AeDaeBuildRecordCheck {
++    # The checks above read what the build should do. This one reads the compiler's own record of the files it
++    # opened, so it holds whichever way a header was redirected.
++    param([string]$Root, [string]$IncludeRoot, [string]$Configuration)
++    $rootPath = (Get-Item -LiteralPath $Root -Force).FullName.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
++    $pluginRecords = Join-Path (Join-Path (Join-Path $rootPath 'obj') 'AeDaePlugin') $Configuration
++    $seen = @{}
++    $scanned = @{}
++    foreach ($record in Get-ChildItem -LiteralPath $rootPath -Recurse -File -Force -Filter 'CL*.read.*.tlog') {
++        $isPlugin = $record.FullName.StartsWith($pluginRecords + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
++        foreach ($line in Get-Content -LiteralPath $record.FullName) {
++            foreach ($path in $line.TrimStart('^').Split('|')) {
++                $name = ($path -split '[\\/]')[-1]
++                if ($name -in @('webauthn.h', 'webauthnplugin.h', 'pluginauthenticator.h')) {
++                    if ($path -ne (Join-Path $IncludeRoot $name)) { throw "The build compiled an unreviewed $name`: $path (recorded in $($record.FullName))" }
++                    if ($isPlugin) { $seen[$name.ToLowerInvariant()] = $true }
++                }
++                if (-not $path.StartsWith($rootPath, [StringComparison]::OrdinalIgnoreCase) -or $scanned.ContainsKey($path)) { continue }
++                $scanned[$path] = $true
++                if (Test-Path -LiteralPath $path -PathType Leaf) { Assert-AeDaeNoProhibitedReference $path }
+             }
+         }
+     }
++    foreach ($name in @('webauthn.h', 'webauthnplugin.h', 'pluginauthenticator.h')) {
++        if (-not $seen.ContainsKey($name)) { throw "No build record shows that the plugin compiled the reviewed $name in $Configuration." }
++    }
+ }
+-Export-ModuleMember -Function Invoke-AeDaeProjectSdkCheck, Invoke-AeDaeHeaderCheck, Invoke-AeDaeSourceCheck
++Export-ModuleMember -Function Invoke-AeDaeProjectSdkCheck, Invoke-AeDaeHeaderCheck, Invoke-AeDaeSourceCheck, Invoke-AeDaeIdentifierCheck, Invoke-AeDaeBuildRecordCheck
+diff --git a/scripts/build.ps1 b/scripts/build.ps1
+index 34ca303..f482d29 100644
+--- a/scripts/build.ps1
++++ b/scripts/build.ps1
+@@ -28,6 +28,9 @@ if (-not $msbuild) { throw 'Visual Studio 2022 MSBuild with the v143 C++ toolset
+ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+ & $msbuild (Join-Path $PSScriptRoot '..\AeDae.sln') "/p:Configuration=$Configuration" '/p:Platform=x64' /m
+ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
++# Check the compiler's record of the headers and sources it really opened before running anything it built.
++& $powershell -NoProfile -File (Join-Path $PSScriptRoot 'verify-webauthnplugin-contract.ps1') -BuiltConfiguration $Configuration
++if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+ & (Join-Path $PSScriptRoot "..\artifacts\$Configuration\ComActivationHarness.exe") (Join-Path $PSScriptRoot "..\artifacts\$Configuration\aeDaePlugin.dll")
+ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+ & (Join-Path $PSScriptRoot "..\artifacts\$Configuration\VaultStoreTests.exe")
+diff --git a/scripts/test-webauthnplugin-contract-guard.ps1 b/scripts/test-webauthnplugin-contract-guard.ps1
+index 7fece66..e5c76e9 100644
+--- a/scripts/test-webauthnplugin-contract-guard.ps1
++++ b/scripts/test-webauthnplugin-contract-guard.ps1
+@@ -1,39 +1,148 @@
++$ErrorActionPreference='Stop'
+ $root=Split-Path $PSScriptRoot -Parent;$manifest=Join-Path $root 'reports\webauthnplugin-abi-manifest.json';Import-Module (Join-Path $PSScriptRoot 'ContractCheck.psm1') -Force;$sdk=(Get-Content $manifest -Raw|ConvertFrom-Json).sdkVersion;$live=Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\Include\$sdk\um"
+ try{Invoke-AeDaeProjectSdkCheck @((Join-Path $root 'tests\fixtures\WindowsSdkVersionMismatch.vcxproj')) $manifest;throw 'Expected SDK mismatch'}catch{if($_.Exception.Message -notlike 'Pinned build project targets*'){throw}}
+ foreach($header in @('webauthn.h','webauthnplugin.h','pluginauthenticator.h')){$temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory $temp|Out-Null;try{foreach($copy in @('webauthn.h','webauthnplugin.h','pluginauthenticator.h')){Copy-Item (Join-Path $live $copy) (Join-Path $temp $copy)};Add-Content (Join-Path $temp $header) '// mutation';try{Invoke-AeDaeHeaderCheck $temp $manifest;throw 'Expected header mismatch'}catch{if($_.Exception.Message -notlike "$header hash mismatch*"){throw}}}finally{Remove-Item $temp -Recurse -Force}}
+ $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory (Join-Path $temp 'src')|Out-Null;try{Set-Content (Join-Path $temp 'src\Prohibited.cpp') 'HRESULT h = EXPERIMENTAL_WebAuthNPluginAddAuthenticator2(nullptr, nullptr);';try{Invoke-AeDaeSourceCheck $temp;throw 'Expected prohibited EXPERIMENTAL_ reference'}catch{if($_.Exception.Message -notlike 'Prohibited EXPERIMENTAL_ API reference*'){throw}}}finally{Remove-Item $temp -Recurse -Force}
+ $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory (Join-Path $temp 'src')|Out-Null;try{Set-Content (Join-Path $temp 'src\Vault.cpp') '#include "sqlite3.h"';try{Invoke-AeDaeSourceCheck $temp;throw 'Expected prohibited SQLite reference'}catch{if($_.Exception.Message -notlike 'Prohibited SQLite dependency reference*'){throw}}}finally{Remove-Item $temp -Recurse -Force}
+ $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory (Join-Path $temp 'src')|Out-Null;$lock=$null;try{$locked=Join-Path $temp 'src\Locked.cpp';Set-Content $locked '// clean source';$lock=[IO.File]::Open($locked,'Open','Read','None');try{Invoke-AeDaeSourceCheck $temp;throw 'Expected unreadable source to fail closed'}catch{if($_.Exception.Message -like 'Expected unreadable source*' -or $_.Exception.Message -like 'Prohibited*'){throw}}}finally{if($lock){$lock.Dispose()};Remove-Item $temp -Recurse -Force}
+-# Redirecting the reviewed SDK headers must fail, whichever MSBuild mechanism is used.
++function New-Fixture([string[]]$Folders){
++    $path=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
++    foreach($folder in $Folders){New-Item -ItemType Directory (Join-Path $path $folder) -Force|Out-Null}
++    return $path
++}
++function Assert-Rejected([string]$Name,[string]$Expected,[scriptblock]$Action){
++    $message=$null;try{& $Action}catch{$message=$_.Exception.Message}
++    if($null -eq $message){throw "$Name was accepted"}
++    if($message -notlike $Expected){throw "$Name was rejected for the wrong reason: $message"}
++}
++# Each case changes a copy of the real plugin project, which must pass unchanged. Redirecting the reviewed
++# SDK headers or leaving the pin without effect must fail, whichever MSBuild mechanism is used.
+ $pin="<WindowsTargetPlatformVersion>$sdk</WindowsTargetPlatformVersion>"
+-$redirects=[ordered]@{
+-    'conditional second pin'="$pin<WindowsTargetPlatformVersion Condition=`"true`">10.0.1.0</WindowsTargetPlatformVersion>"
+-    'conditional parent'="<PropertyGroup Condition=`"false`">$pin</PropertyGroup>"
+-    'commented pin'="<!--$pin-->"
+-    'SDK directory override'="$pin<WindowsSdkDir>C:\other</WindowsSdkDir>"
+-    'include path override'="$pin<AdditionalIncludeDirectories>C:\other</AdditionalIncludeDirectories>"
+-    'extra import'="$pin<Import Project=`"other.props`" />"
+-    'implicit import'=$pin
++$clean=Get-Content (Join-Path $root 'build\AeDaePlugin.vcxproj') -Raw
++if(-not $clean.Contains($pin)){throw 'The plugin project no longer has the pin in its expected form; update this test'}
++$end='<Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />'
++$badPin='Pinned build project targets an unapproved*';$element='Pinned build project uses an unreviewed element*'
++$projectCases=@(
++    @('missing pin',$badPin,$pin,''),
++    @('other pin',$badPin,$pin,$pin.Replace($sdk,'10.0.22621.0')),
++    @('conditional second pin',$badPin,$pin,"$pin<WindowsTargetPlatformVersion Condition=`"true`">10.0.1.0</WindowsTargetPlatformVersion>"),
++    @('conditional pin',$badPin,$pin,$pin.Replace('Version>1','Version Condition="false">1')),
++    @('conditional parent',$badPin,'<PropertyGroup Label="Globals">','<PropertyGroup Label="Globals" Condition="false">'),
++    @('commented pin',$badPin,$pin,"<!--$pin-->"),
++    @('lower-case pin',$badPin,$pin,$pin.ToLowerInvariant()),
++    @('lower-case second pin',$element,$pin,"$pin<windowstargetplatformversion>10.0.22621.0</windowstargetplatformversion>"),
++    @('pin in a target',$badPin,$pin,"</PropertyGroup><Target Name=`"Never`"><PropertyGroup>$pin</PropertyGroup></Target><PropertyGroup>"),
++    @('pin in Otherwise',$badPin,$pin,"</PropertyGroup><Choose><When Condition=`"true`"/><Otherwise><PropertyGroup>$pin</PropertyGroup></Otherwise></Choose><PropertyGroup>"),
++    @('pin after the imports',$badPin,"$pin</PropertyGroup>","</PropertyGroup><Import Project=`"x`" /><PropertyGroup>$pin</PropertyGroup>"),
++    @('pin as item metadata',$badPin,$pin,"</PropertyGroup><ItemGroup><ClCompile Include=`"..\src\a.cpp`">$pin</ClCompile></ItemGroup><PropertyGroup>"),
++    @('document type','Pinned build project declares a document type*','<Project DefaultTargets','<!DOCTYPE Project><Project DefaultTargets'),
++    @('unreviewed attribute','Pinned build project uses an unreviewed attribute*','<Project DefaultTargets','<Project InitialTargets="x" DefaultTargets'),
++    @('MSBuild function in a value','Pinned build project uses an MSBuild function*','<Keyword>Win32Proj','<Keyword>$([System.IO.Path]::GetTempPath())'),
++    @('MSBuild function in a condition','Pinned build project uses an MSBuild function*','<PropertyGroup><OutDir>','<PropertyGroup Condition="$([MSBuild]::IsOsPlatform(Windows))"><OutDir>'),
++    @('extra import','Pinned build project has unreviewed imports*',$end,"<Import Project=`"other.props`" />$end"),
++    @('import that climbs out of VCTargetsPath','Pinned build project has unreviewed imports*',$end,"<Import Project=`"`$(VCTargetsPath)\Microsoft.Cpp.x\..\..\other.props`" />$end"),
++    @('replaced import','Pinned build project has unreviewed imports*',$end,"<Import Project=`"`$(VCTargetsPath)\Microsoft.Cpp.x\..\..\other.props`" />"),
++    @('conditional import','Pinned build project has unreviewed imports*',$end,$end.Replace(' />',' Condition="false" />')),
++    @('source outside src and tests','Pinned build project compiles a file outside*','..\src\PluginAuthenticator\dllmain.cpp','..\external\dllmain.cpp'),
++    @('source path that climbs','Pinned build project compiles a file outside*','..\src\PluginAuthenticator\dllmain.cpp','..\src\..\external\dllmain.cpp'),
++    @('other architecture','Pinned build project targets an unreviewed architecture*','<Platform>x64<','<Platform>ARM64<')
++)
++foreach($name in @('WindowsSdkDir','WindowsSDKVersion','UniversalCRTSdkDir','IncludePath','ExternalIncludePath','includepath','VCTargetsPath','DirectoryBuildPropsPath','DirectoryBuildTargetsPath','ForceImportBeforeCppTargets')){
++    $projectCases+=,@("$name property",$element,$end,"<PropertyGroup><$name>C:\other</$name></PropertyGroup>$end")
++}
++foreach($name in @('AdditionalIncludeDirectories','additionalincludedirectories','AdditionalOptions','ForcedIncludeFiles')){
++    $projectCases+=,@("$name metadata",$element,$end,"<ItemDefinitionGroup><ClCompile><$name>C:\other</$name></ClCompile></ItemDefinitionGroup>$end")
+ }
+-foreach($case in $redirects.GetEnumerator()){
+-    $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory (Join-Path $temp 'build')|Out-Null
++foreach($case in $projectCases){
++    $changed=$clean.Replace($case[2],$case[3])
++    if($changed -ceq $clean){throw "The test for $($case[0]) changed nothing; update it"}
++    $temp=New-Fixture 'build'
+     try{
+-        $project=Join-Path $temp 'build\Fixture.vcxproj';Set-Content $project "<Project>$($case.Value)</Project>"
+-        if($case.Key -eq 'implicit import'){Invoke-AeDaeProjectSdkCheck @($project) $manifest;Set-Content (Join-Path $temp 'Directory.Build.props') '<Project />'}
+-        $message=$null;try{Invoke-AeDaeProjectSdkCheck @($project) $manifest}catch{$message=$_.Exception.Message}
+-        if($message -notlike 'Pinned build project*' -and $message -notlike 'Implicit MSBuild import*'){throw "Expected SDK redirect rejection for $($case.Key), got: $message"}
++        $project=Join-Path $temp 'build\Fixture.vcxproj'
++        Set-Content $project $clean;Invoke-AeDaeProjectSdkCheck @($project) $manifest
++        Set-Content $project $changed;Assert-Rejected $case[0] $case[1] {Invoke-AeDaeProjectSdkCheck @($project) $manifest}
++    }finally{Remove-Item $temp -Recurse -Force}
++}
++# Files MSBuild reads on its own must fail too.
++foreach($relative in @('build\Fixture.vcxproj.user','build\obj\Fixture.vcxproj.x.props','build\obj\Fixture.vcxproj.x.targets','build\Directory.Build.props','Directory.Build.props','Directory.Build.targets','Directory.Build.rsp','Directory.Packages.props','Directory.Solution.props','Directory.Solution.targets','before.AeDae.sln.targets','after.AeDae.sln.targets')){
++    $temp=New-Fixture 'build\obj'
++    try{
++        $project=Join-Path $temp 'build\Fixture.vcxproj';Set-Content $project $clean
++        Set-Content (Join-Path $temp 'build\obj\Other.vcxproj.x.props') '<Project />';Invoke-AeDaeProjectSdkCheck @($project) $manifest
++        Set-Content (Join-Path $temp $relative) '<Project />'
++        Assert-Rejected $relative 'Implicit MSBuild import*' {Invoke-AeDaeProjectSdkCheck @($project) $manifest}
+     }finally{Remove-Item $temp -Recurse -Force}
+ }
+ # A prohibited name must be found wherever a compiled or build input can live.
+-foreach($relative in @('src\hidden.cpp','build\a.cpp','build\a.h','build\a.targets','tests\a.cpp','Directory.Build.targets')){
+-    $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));foreach($dir in @('src','build','tests')){New-Item -ItemType Directory (Join-Path $temp $dir)|Out-Null}
++foreach($relative in @('src\hidden.cpp','src\a.md','build\a.cpp','build\a.h','build\a.targets','tests\a.cpp','a.cpp','packaging\a.cpp','scripts\a.h','newdir\deep\a.cpp','newdir\a.vcxproj','artifacts\a.map','Directory.Build.targets')){
++    $temp=New-Fixture 'src','build','tests',$(if(Split-Path $relative -Parent){Split-Path $relative -Parent}else{'src'})
+     try{
++        Invoke-AeDaeSourceCheck $temp
+         $file=Join-Path $temp $relative;Set-Content $file 'EXPERIMENTAL_WebAuthNPluginAddAuthenticator2(nullptr, nullptr);'
+         if($relative -like '*hidden*'){(Get-Item $file).Attributes='Hidden'}
+-        $message=$null;try{Invoke-AeDaeSourceCheck $temp}catch{$message=$_.Exception.Message}
+-        if($message -notlike 'Prohibited EXPERIMENTAL_ API reference*'){throw "Expected prohibited reference rejection for $relative, got: $message"}
++        Assert-Rejected "prohibited name in $relative" 'Prohibited EXPERIMENTAL_ API reference*' {Invoke-AeDaeSourceCheck $temp}
++    }finally{Remove-Item $temp -Recurse -Force}
++}
++# A repository copy of a contract header could be included in place of the SDK's.
++foreach($relative in @('src\webauthn.h','src\webauthnplugin.h','tests\PluginAuthenticator.h','newdir\webauthnplugin.h')){
++    $temp=New-Fixture 'src',(Split-Path $relative -Parent)
++    try{Set-Content (Join-Path $temp $relative) '#pragma once';Assert-Rejected $relative 'Repository copy of a contract header*' {Invoke-AeDaeSourceCheck $temp}}finally{Remove-Item $temp -Recurse -Force}
++}
++# Every SQLite name must be found.
++$temp=New-Fixture 'src'
++try{foreach($name in @('sqlite3.h','sqlite3.c','sqlite3ext.h','sqlite-amalgamation')){Set-Content (Join-Path $temp 'src\a.cpp') $name;Assert-Rejected $name 'Prohibited SQLite dependency reference*' {Invoke-AeDaeSourceCheck $temp}}}finally{Remove-Item $temp -Recurse -Force}
++# The interface checks must work on their own, so the temporary manifest pins each mutated copy.
++foreach($case in @(
++    @('missing header','Required official contract header is missing*','',''),
++    @('missing interface','Missing IPluginAuthenticator token*','IPluginAuthenticator','IRemovedForTest'),
++    @('changed interface ID','Unexpected IPluginAuthenticator IID*','d26bcf6f-b54c','d26bcf6f-b54d'),
++    @('missing interface end','Unexpected IPluginAuthenticator declaration terminator*','    };','    } ;'),
++    @('changed method order','Unexpected IPluginAuthenticator operation method order*','GetAssertion(','RemovedForTest(')
++)){
++    $temp=New-Fixture 'um'
++    try{
++        $um=Join-Path $temp 'um';foreach($copy in @('webauthn.h','webauthnplugin.h','pluginauthenticator.h')){Copy-Item (Join-Path $live $copy) (Join-Path $um $copy)}
++        $header=Join-Path $um 'pluginauthenticator.h'
++        if($case[2]){
++            $text=Get-Content $header -Raw;$changed=$text.Replace($case[2],$case[3]);if($changed -ceq $text){throw "The test for $($case[0]) changed nothing; update it"}
++            Set-Content $header $changed
++        }
++        $mutated=Get-Content $manifest -Raw|ConvertFrom-Json;$mutated.headers.'pluginauthenticator.h'=(Get-FileHash $header -Algorithm SHA256).Hash
++        $mutatedManifest=Join-Path $temp 'manifest.json';$mutated|ConvertTo-Json -Depth 5|Set-Content $mutatedManifest
++        if(-not $case[2]){Remove-Item $header}
++        Assert-Rejected $case[0] $case[1] {Invoke-AeDaeHeaderCheck $um $mutatedManifest}
+     }finally{Remove-Item $temp -Recurse -Force}
+ }
++# The product identifiers in code must be the reviewed ones; a comment does not count.
++$temp=New-Fixture 'src\Common'
++try{
++    $file=Join-Path $temp 'src\Common\Identifiers.h';$ids=Get-Content (Join-Path $root 'src\Common\Identifiers.h') -Raw
++    Set-Content $file $ids;Invoke-AeDaeIdentifierCheck $temp $manifest
++    foreach($change in @(@('0xc962d69e','0xc962d69f'),@('0xa4}','0xa5}'),@('37d56046','37d56047'),@('inline constexpr CLSID','//'),@('inline constexpr wchar_t kAaguid','// inline constexpr wchar_t kAaguid'))){
++        $changed=$ids.Replace($change[0],$change[1]);if($changed -ceq $ids){throw "The identifier test for $($change[0]) changed nothing; update it"}
++        Set-Content $file $changed;Assert-Rejected "identifier change $($change[0])" 'Product identifier differs*' {Invoke-AeDaeIdentifierCheck $temp $manifest}
++    }
++}finally{Remove-Item $temp -Recurse -Force}
++# The compiler's record decides which header was really used, whatever the project says.
++$temp=New-Fixture 'obj\AeDaePlugin\Debug\AeDaePlugin.tlog','obj\Other\Debug\Other.tlog','external'
++try{
++    $record=Join-Path $temp 'obj\AeDaePlugin\Debug\AeDaePlugin.tlog\CL.read.1.tlog';$other=Join-Path $temp 'obj\Other\Debug\Other.tlog\CL.read.1.tlog'
++    $good=@('^C:\SRC\A.CPP')+@('webauthn.h','webauthnplugin.h','pluginauthenticator.h'|ForEach-Object{(Join-Path $live $_).ToUpperInvariant()})
++    $check={Invoke-AeDaeBuildRecordCheck $temp $live 'Debug'}
++    Assert-Rejected 'missing build record' 'No build record*' $check
++    Set-Content $other $good -Encoding Unicode;Assert-Rejected 'record from another project only' 'No build record*' $check
++    Set-Content $record $good -Encoding Unicode;& $check
++    Assert-Rejected 'record from another configuration' 'No build record*' {Invoke-AeDaeBuildRecordCheck $temp $live 'Release'}
++    foreach($i in 1..3){Set-Content $record @($good|Where-Object{$_ -ne $good[$i]}) -Encoding Unicode;Assert-Rejected "record without $($good[$i])" 'No build record*' $check}
++    Set-Content $record $good -Encoding Unicode
++    foreach($target in @($record,$other)){
++        Set-Content $target ($good+'C:\DECOY\WEBAUTHNPLUGIN.H') -Encoding Unicode;Assert-Rejected 'header from another folder' 'The build compiled an unreviewed*' $check
++        Set-Content $target $good -Encoding Unicode
++    }
++    $file=Join-Path $temp 'external\a.md';Set-Content $file 'WebAuthNPluginAddAuthenticator2'
++    & $check;Set-Content $other ($good+$file) -Encoding Unicode
++    Assert-Rejected 'prohibited name in a compiled file' 'Prohibited WebAuthn plugin v2 API reference*' $check
++}finally{Remove-Item $temp -Recurse -Force}
+ $temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'));New-Item -ItemType Directory $temp|Out-Null
+ try{$message=$null;try{Invoke-AeDaeSourceCheck $temp}catch{$message=$_.Exception.Message};if($message -notlike 'Source root is missing*'){throw "Expected missing source root rejection, got: $message"}}finally{Remove-Item $temp -Recurse -Force}
+ # T-018 MED-02: a stabilized v2 name is a contract change; an absent one is a missing symbol. The
+diff --git a/scripts/verify-webauthnplugin-contract.ps1 b/scripts/verify-webauthnplugin-contract.ps1
+index 7255bb4..5d556d2 100644
+--- a/scripts/verify-webauthnplugin-contract.ps1
++++ b/scripts/verify-webauthnplugin-contract.ps1
+@@ -1,4 +1,18 @@
++# With -BuiltConfiguration, also checks what the compiler opened while building that configuration.
++param([ValidateSet('', 'Debug', 'Release')][string]$BuiltConfiguration = '')
+ $ErrorActionPreference = 'Stop'
+-$root=Split-Path $PSScriptRoot -Parent;$manifest=Join-Path $root 'reports\webauthnplugin-abi-manifest.json';Import-Module (Join-Path $PSScriptRoot 'ContractCheck.psm1') -Force
+-$projects=@((Join-Path $root 'build\AeDaePlugin.vcxproj'),(Join-Path $root 'build\AeDaeApp.vcxproj'),(Join-Path $root 'build\ComActivationHarness.vcxproj'));Invoke-AeDaeProjectSdkCheck $projects $manifest
+-$sdk=(Get-Content $manifest -Raw|ConvertFrom-Json).sdkVersion;$include=Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\Include\$sdk\um";Invoke-AeDaeHeaderCheck $include $manifest;Invoke-AeDaeSourceCheck $root;Write-Output "WebAuthn plugin contract verified: SDK $sdk"
++$root = Split-Path $PSScriptRoot -Parent
++$manifest = Join-Path $root 'reports\webauthnplugin-abi-manifest.json'
++Import-Module (Join-Path $PSScriptRoot 'ContractCheck.psm1') -Force
++$projects = @('AeDaePlugin', 'AeDaeApp', 'ComActivationHarness') | ForEach-Object { Join-Path $root "build\$_.vcxproj" }
++Invoke-AeDaeProjectSdkCheck $projects $manifest
++$sdk = (Get-Content $manifest -Raw | ConvertFrom-Json).sdkVersion
++$include = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\Include\$sdk\um"
++Invoke-AeDaeHeaderCheck $include $manifest
++Invoke-AeDaeSourceCheck $root
++Invoke-AeDaeIdentifierCheck $root $manifest
++if ($BuiltConfiguration) {
++    Invoke-AeDaeBuildRecordCheck $root $include $BuiltConfiguration
++    Write-Output "WebAuthn plugin build record verified: $BuiltConfiguration"
++}
++Write-Output "WebAuthn plugin contract verified: SDK $sdk"
