@@ -271,6 +271,80 @@ change that the guard would fail to stop.
 
 Proposal and test evidence: `T-014-contract-guard-proposal-2026-12-24.md`.
 
+## T-014 — 2026-12-28 review of the merged protected files
+
+Reviewer: Claude (AI agent), in a session that did not write the reviewed files. Other Claude sessions
+did, so this is a fresh review, not an outside one.
+Disposition: **APPROVE_WITH_REQUIRED_CHANGES**. Findings 1 and 2 are required.
+Scope: contract integrity only. COM lifetime was not re-reviewed.
+
+Reviewed at `17caa82`. The four hashes (SHA-256, CRLF) match the list in `tasks.md` under T-014:
+`ContractCheck.psm1` `8101BEA3...8470`, guard tests `5064360E...4E2E`, verifier `829B4F0D...C3DF`,
+manifest `FD235057...CA25`.
+
+The exact cases tested by PRs #12 and #15 are rejected, and the header hash, IID, method-order and v2-name
+checks work as described. The repository contains none of the bypasses below. Each is a change that the
+guard would fail to stop, so findings 1 and 2 of the 2026-12-24 review are only partly closed.
+
+1. **MEDIUM: a project file can still compile headers other than the hashed ones.**
+   Affected: `Invoke-AeDaeProjectSdkCheck`.
+   Condition: the check refuses a fixed list of names, matched by exact case. MSBuild ignores the case of
+   property and metadata names and has many more ways to redirect a build. The guard accepted every case
+   in this table. "Decoy" means MSBuild compiled a planted header outside the SDK.
+
+   | Change to the project | Result on hosted Windows |
+   | --- | --- |
+   | `<includepath>` in lower case | decoy replaced `webauthnplugin.h` |
+   | `<additionalincludedirectories>` in lower case | decoy replaced `webauthnplugin.h` |
+   | Import of `$(VCTargetsPath)\Microsoft.Cpp.x\..\..` to another file | decoy replaced `webauthnplugin.h` |
+   | `DirectoryBuildPropsPath` or `DirectoryBuildTargetsPath` property | decoy replaced `webauthnplugin.h` |
+   | `ForceImportBeforeCppTargets` property | decoy replaced `webauthnplugin.h` |
+   | A `.vcxproj.user` file beside the project | decoy replaced `webauthnplugin.h` |
+   | A `Directory.Build.rsp` file beside the project | decoy replaced `webauthnplugin.h` |
+   | `ForcedIncludeFiles` metadata | decoy compiled ahead of the SDK header |
+   | Second pin named `<windowstargetplatformversion>` | effective SDK became the second value |
+   | Pin only in a target that never runs, or in an unused `Otherwise` | effective SDK became `10.0`, not the pin |
+
+   Remediation: do not only extend the list. After the build, read the compiler's own record of opened
+   files (`CL.read.1.tlog`) and require each of the three contract headers to come only from the hashed SDK
+   folder. Before the build, compare names without case, require the pin in an unconditional top-level
+   `PropertyGroup`, allow only the three exact `Microsoft.Cpp` imports, and refuse `.user` and
+   `Directory.Build.rsp` files. The tlog approach is a proposal and has not been tested.
+   Verify: every row above is rejected and the three real projects still pass.
+2. **MEDIUM: the source scan still skips files that a project can compile.**
+   Affected: `Invoke-AeDaeSourceCheck`.
+   Condition: a run-time lookup of `WebAuthNPluginAddAuthenticator2` was accepted in a `.cpp` file at the
+   repository root and under `external/`, `packaging/`, `scripts/` and a new folder, in a `.vcxproj` in a new
+   folder, and in `.md` and `.ps1` files under `build/` and `tests/`, which `#include` can still read. A
+   project can name any of these paths. A repository copy of `webauthnplugin.h` under `src/` was also
+   accepted; a quoted `#include` from that folder would normally pick it over the SDK's.
+   Remediation: scan the whole repository with a short, explicit list of exceptions, and refuse any
+   repository file named like one of the three contract headers.
+   Verify: each location is rejected and the clean repository still passes.
+3. **LOW: new projects are not checked.** The verifier names three projects. Another project in the
+   solution can include the plugin headers with any SDK.
+   Remediation: check every `.vcxproj` in the solution, or refuse contract includes outside the three.
+   Verify: a fourth project that includes `webauthnplugin.h` without the pin is rejected.
+4. **LOW: some manifest fields are recorded but not enforced.** Nothing outside `reports/` reads
+   `architecture` or `productIdentifiers`, so the AAGUID or CLSID in `src/Common/Identifiers.h` can change
+   without the guard noticing.
+   Remediation: compare them, or state in the manifest that they are informational.
+   Verify: a changed CLSID is rejected.
+5. **LOW: the negative tests cover part of the refused list.** Five of the seven refused names and
+   `Directory.Build.targets` have no test, so dropping one would not fail the guard tests.
+   Remediation: test each entry. Verify: removing any entry fails the tests.
+
+Known limits, unchanged: assembled names, UTF-16 without a byte-order mark, and lookup by ordinal.
+`build.ps1`, `ci.yml` and the project files are not in `CODEOWNERS`, so a change there can also drop the
+gates.
+
+Evidence: a temporary probe at `61f73e0` created each fixture outside the repository, asked the unmodified
+guard, then compiled it with Visual Studio 2022
+([run 52201727174](https://github.com/mario0318/aedae/actions/runs/52201727174)). A clean project used no
+decoy, and an exact-case `IncludePath` was rejected, as expected. The source-scan cases tested the scan only;
+those files were not compiled. Findings 3 to 5 come from reading the code. The probe is removed from this
+branch. No protected file was changed.
+
 ## T-017 — 2026-12-24 branch protection is weaker than recorded
 
 Severity: **HIGH** for governance. No unauthorized change was found.
