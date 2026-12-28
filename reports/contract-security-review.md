@@ -1,7 +1,7 @@
 # T-014 Contract security review
 
 Reviewed: 2026-08-27  
-Status: IN REVIEW - protocol and registration implementation remain blocked
+Status: closed for the narrow T-014 scope on 2026-12-28 - protocol and registration implementation remain blocked
 
 ## 2026-11-18 scope reconciliation
 
@@ -16,6 +16,14 @@ The source scanner's read-error fix and locked-file fixture landed in
 exit 1 on a selected locked source file. An independent security review of the
 exact protected files remains open. None of this resumes
 T-015, T-016, T-019, provider registration, or real credential operations.
+
+## 2026-12-28 closure of the narrow scope
+
+The review of the exact protected files is done, and it replaces the open items in the section above and
+in the Disposition below. The merged fix is PR #20 (`049cd6b`). `tasks.md` lists the reviewed hashes, the
+evidence and what is not covered. The pinned-ABI and COM unload findings below are no longer pending
+review for the bootstrap. The two HIGH findings stay open under T-015 and T-016, and this closure does
+not authorize any protocol, registration or credential work.
 
 ## Contract baseline
 

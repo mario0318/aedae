@@ -670,8 +670,8 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-014 – Security review of the WebAuthn Plugin contract
 
-- Status: IN_REVIEW — the 2026-12-28 review of the merged protected files requires two more guard
-  changes.
+- Status: DONE for contract integrity and bootstrap COM lifetime only; owner approved PR #20 on
+  2026-12-28
 - Approved scope: compiler-bound SDK/header contract integrity plus bootstrap COM lifetime.
 - Explicitly **not** covered: signature-envelope semantics, request authentication, transaction
   state machines, cancellation races, registration, credential handling, signing, Hello, or v2.
@@ -733,8 +733,27 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   project changes that compile a different `webauthnplugin.h`, and the source scan still skips files a
   project can compile. Neither is present in the repository. See the 2026-12-28 section of
   `reports/security-findings.md`.
-- **Remaining for T-014:** a tested proposal for findings 1 and 2, applied through a pull request the code
-  owner approves, then a review of the new hashes.
+- **2026-12-28 fix merged and reviewed:** PR #20 merged as `049cd6b` with the code owner's approval at
+  `6550c8b`. It addresses the five findings of the review above, except that nothing checks the manifest's
+  `architecture` field (part of LOW finding 4). The protected files are now (SHA-256, CRLF):
+  - `scripts/ContractCheck.psm1`
+    `8C2E5C5E9305CB3953A47D4515092C9073AED7248A3C236CC141900EA13566F4`
+  - `scripts/test-webauthnplugin-contract-guard.ps1`
+    `25581EE67C23C85BC0B1FDF99B86A5E2DF859273D9B39AA3387CAFFFF54DC636`
+  - `scripts/verify-webauthnplugin-contract.ps1`
+    `DC4AF149B36152D6C07E0E45A91D1513729DDFB7809033B68D099D8B3CB18C62`
+  - `reports/webauthnplugin-abi-manifest.json`
+    `254AB785BFEE62E6097C6AA1A9A45C46045973179A4998DC5AC10C3F862EBD68`
+
+  A Claude session that did not write the fix confirmed these hashes and all 13 changed files at `6550c8b`,
+  with no blocking findings. Its full notes are not published. Debug and Release contract builds passed on
+  hosted Windows for the PR and for `049cd6b`. Both PR logs show that the symbolic link test ran.
+- **COM lifetime:** the same reviewer read the bootstrap code and tested its failure paths and four concurrent
+  threads. It found no lifetime defect, and `src/` has not changed since.
+- **Not covered by closing T-014:** names built from split strings and lookups by ordinal are an accepted
+  limit. One LOW finding in an unprotected source file is open; it is not a lifetime defect. `build.ps1`,
+  `ci.yml` and `install-pinned-sdk.ps1` are not in `CODEOWNERS`, and the T-017 regression is still open.
+  T-015 and T-016 stay blocked as before.
 
 ### T-012 – Final security review gate
 
