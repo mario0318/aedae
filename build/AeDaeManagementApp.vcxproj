@@ -46,6 +46,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
+      <GenerateSourceDependencies>true</GenerateSourceDependencies>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <WarningLevel>Level4</WarningLevel>
       <TreatWarningAsError>true</TreatWarningAsError>

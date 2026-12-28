@@ -22,11 +22,21 @@ if (-not $msbuild) {
     if ((Test-Path -LiteralPath $candidate -PathType Leaf) -and (Test-Path -LiteralPath $toolset -PathType Container)) { $msbuild = $candidate }
 }
 if (-not $msbuild) { throw 'Visual Studio 2022 MSBuild with the v143 C++ toolset was not found.' }
+# Start without old intermediate files or extracted packages: MSBuild would import or reuse whatever is
+# there. A locked file stops the build here. The restore checks each package against the lock file.
+foreach ($folder in @('obj', 'artifacts\nuget')) {
+    $path = Join-Path (Split-Path $PSScriptRoot -Parent) $folder
+    if ([IO.Directory]::Exists($path)) { [IO.Directory]::Delete($path, $true) }
+}
 # Restore only the project that has NuGet packages. Its project file pins the lock file, locked mode
 # and package folder. A solution-wide restore could leak its state into the other native projects.
-& $msbuild (Join-Path $PSScriptRoot '..\build\AeDaeManagementApp.vcxproj') '/t:Restore' "/p:Configuration=$Configuration" '/p:Platform=x64'
+& $msbuild (Join-Path $PSScriptRoot '..\build\AeDaeManagementApp.vcxproj') '/t:Restore' "/p:Configuration=$Configuration" '/p:Platform=x64' '/nr:false'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-& $msbuild (Join-Path $PSScriptRoot '..\AeDae.sln') "/p:Configuration=$Configuration" '/p:Platform=x64' /m
+& $powershell -NoProfile -File (Join-Path $PSScriptRoot 'verify-webauthnplugin-contract.ps1') -Restored
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $msbuild (Join-Path $PSScriptRoot '..\AeDae.sln') "/p:Configuration=$Configuration" '/p:Platform=x64' /m '/nr:false'
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $powershell -NoProfile -File (Join-Path $PSScriptRoot 'verify-webauthnplugin-contract.ps1') -Built $Configuration
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $PSScriptRoot "..\artifacts\$Configuration\ComActivationHarness.exe") (Join-Path $PSScriptRoot "..\artifacts\$Configuration\aeDaePlugin.dll")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
