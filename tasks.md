@@ -52,7 +52,8 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-017 – Contract manifest governance
 
-- Status: REOPENED 2026-12-28; `main` no longer enforces the approval rule verified on 2026-09-11
+- Status: DONE 2026-12-28; the owner accepted the current approval settings on `main`, which are weaker than
+  the rule verified on 2026-09-11
 - Owner: PACKAGER
 - Priority: **merge-blocker for T-014**
 - Scope: Add `CODEOWNERS` requiring human-owner approval for the pinned ABI manifest and the three
@@ -74,7 +75,14 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   weaker rule. See `reports/security-findings.md`.
 - **2026-12-28 reopened:** the live settings are unchanged since that entry. To close this again, restore
   both settings and repeat the PR #2 rejection probe, or record the owner's decision to accept the weaker
-  rule. No such decision has been made. T-014 is blocked on this task.
+  rule. The decision below closes it.
+- **2026-12-28 owner decision:** the owner accepted the current settings and stays the sole code owner.
+  GitHub still requires a pull request and six passing checks, administrators included. It allows a change
+  to a protected file, opened from the owner's account, to merge without an approving review. Agents use
+  that account, so GitHub cannot tell their pull requests or merges from the owner's. The owner makes the
+  merge decision; that is a working rule GitHub does not enforce. The ban on agents editing the contract
+  files stays in `AGENTS.md`. The PR #2 rejection probe was not repeated and does not describe these
+  settings.
 
 ### T-005 – Vault schema and CRUD
 
@@ -673,18 +681,16 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-014 – Security review of the WebAuthn Plugin contract
 
-- Status: BLOCKED on T-017; the guard fix is merged and reviewed, but GitHub does not enforce code-owner
-  approval
+- Status: DONE 2026-12-28 for the approved scope below; the guard fix is merged and reviewed, and T-017 is
+  closed by the owner's decision
 - Approved scope: compiler-bound SDK/header contract integrity plus bootstrap COM lifetime.
 - Explicitly **not** covered: signature-envelope semantics, request authentication, transaction
   state machines, cancellation races, registration, credential handling, signing, Hello, or v2.
 - Note: the two HIGH findings belong to T-015 and T-016. Their open status is not a reason to hold
   T-014 open; the original completion criteria were circular and have been narrowed accordingly.
-  T-017's governance/rejection requirement was met on 2026-09-11 and is
-  unmet again, see T-017. The current
-  protected hashes are frozen and code-owner sign-off is recorded. Before
-  T-014 can be DONE, independently review that exact diff and reconcile the
-  formal report for the limited contract-integrity/bootstrap-lifetime scope.
+  T-017's governance/rejection requirement was met on 2026-09-11. The rule was
+  later weakened, and the owner accepted the weaker rule on 2026-12-28, see T-017.
+  The independent review of the protected files is recorded in the 2026-12-28 entries below.
 - **Frozen review input (2026-09-11):** `reports/T-014-protected-diff-review-packet.md` records the
   exact SHA-256 of all four protected files, the 30-insertion/two-deletion diff, local Debug/Release
   evidence, hosted-CI evidence boundary and five required adversarial review questions. It is a
@@ -754,7 +760,8 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   hosted Windows for the PR and for `049cd6b`. Both PR logs show that the symbolic link test ran.
 - **COM lifetime:** the same reviewer read the bootstrap code and tested its failure paths and four concurrent
   threads. It found no lifetime defect, and `src/` has not changed since.
-- **Remaining for T-014:** T-017. Passing checks do not meet that condition.
+- **2026-12-28 closed:** T-017 was the last open condition. The owner closed it by accepting the current
+  approval settings, not by restoring enforcement.
 - **Known gaps in the guard work:** names built from split strings and lookups by ordinal are an accepted
   limit. One LOW finding in an unprotected source file is open; it is not a lifetime defect. `build.ps1`,
   `ci.yml` and `install-pinned-sdk.ps1` are not in `CODEOWNERS`. T-015 and T-016 stay blocked as before.

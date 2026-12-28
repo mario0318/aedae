@@ -347,6 +347,8 @@ branch. No protected file was changed.
 
 ## T-017 — 2026-12-24 branch protection is weaker than recorded
 
+Status: **RISK ACCEPTED** by the owner on 2026-12-28. See the end of this section.
+
 Severity: **HIGH** for governance. No unauthorized change was found.
 
 `T-017-governance-evidence.md` records one required approval and last-push approval on `main`.
@@ -359,3 +361,10 @@ block an agent-authored pull request that edits the contract files.
 Remediation (human owner): restore both settings, or record that the weaker rule is accepted.
 Verify: re-read the protection settings and repeat the PR #2 rejection probe.
 No setting was changed and no probe was run in this review.
+
+**2026-12-28 owner decision:** the owner accepted the weaker rule and stays the sole code owner. A fresh read
+that day showed the same two values. Pull requests, six passing checks, resolved conversations and admin
+enforcement are still required. GitHub still allows a protected change from the owner's account to merge
+without an approving review, so the exploit condition above remains. An agent using that account could merge
+such a change once checks pass. What stands against it is the `AGENTS.md` ban and the owner making the merge
+decision, and GitHub enforces neither. The rejection probe was not repeated.
