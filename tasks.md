@@ -670,8 +670,8 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-014 – Security review of the WebAuthn Plugin contract
 
-- Status: IN_REVIEW — the 2026-12-24 fixes are merged with code-owner approval; an independent
-  review of the merged protected files remains open.
+- Status: IN_REVIEW — the 2026-12-28 review of the merged protected files requires two more guard
+  changes.
 - Approved scope: compiler-bound SDK/header contract integrity plus bootstrap COM lifetime.
 - Explicitly **not** covered: signature-envelope semantics, request authentication, transaction
   state machines, cancellation races, registration, credential handling, signing, Hello, or v2.
@@ -729,8 +729,12 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
     `829B4F0D7AB801127CFC5DC9D7544D19996E5D667C3F3BD0D305292065CDC3DF`
   - `reports/webauthnplugin-abi-manifest.json`
     `FD235057BD300964FDF7DAB5EE37515EDF63BCA18DFBBAFA016F917915D9CA25`
-- **Remaining for T-014:** someone who did not write these changes reviews those four files and records
-  the result in `reports/security-findings.md`.
+- **2026-12-28 review of the merged files:** `APPROVE_WITH_REQUIRED_CHANGES`. The guard still accepts
+  project changes that compile a different `webauthnplugin.h`, and the source scan still skips files a
+  project can compile. Neither is present in the repository. See the 2026-12-28 section of
+  `reports/security-findings.md`.
+- **Remaining for T-014:** a tested proposal for findings 1 and 2, applied through a pull request the code
+  owner approves, then a review of the new hashes.
 
 ### T-012 – Final security review gate
 
