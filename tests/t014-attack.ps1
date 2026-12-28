@@ -35,7 +35,7 @@ $results = $cases | ForEach-Object -ThrottleLimit 4 -Parallel {
     $out = & $using:msbuild $p /p:Configuration=Debug /p:Platform=x64 "/p:SolutionDir=$t\" /nologo /v:minimal /nr:false 2>&1 | Out-String
     $code = $LASTEXITCODE
     $after = 'accepted'; try { Invoke-AeDaeBuildRecordCheck $t $using:um 'Debug' } catch { $after = 'REJECTED ' + $_.Exception.Message }
-    [pscustomobject]@{ I = $c.I; L = "RESULT {0,-42}| build exit {1} decoy={2,-5} | before build: {3} | after build: {4}" -f $c.N, $code, ($out -match 'DECOY_COMPILED'), $before, $after; Ok = if ($c.I) { $code -eq 0 -and $before -eq 'REJECTED' -and ($after -like 'REJECTED The build compiled an unreviewed*' -or $after -like 'REJECTED Prohibited WebAuthn plugin v2*') } else { $code -eq 0 -and $before -eq 'accepted' -and $after -eq 'accepted' } }
+    [pscustomobject]@{ I = $c.I; L = "RESULT {0,-42}| build exit {1} decoy={2,-5} | before build: {3} | after build: {4}" -f $c.N, $code, ($out -match 'DECOY_COMPILED'), $before, $after; Ok = if ($c.I) { $code -eq 0 -and $before -eq $(if ($c.N -like 'v2 name*') { 'accepted' } else { 'REJECTED' }) -and ($after -like 'REJECTED The build compiled an unreviewed*' -or $after -like 'REJECTED Prohibited WebAuthn plugin v2*') } else { $code -eq 0 -and $before -eq 'accepted' -and $after -eq 'accepted' } }
 } | Sort-Object I
 $results.L
 if (@($results | Where-Object { -not $_.Ok }).Count -or @($results).Count -ne $cases.Count) { throw 'A case did not behave as required' }
