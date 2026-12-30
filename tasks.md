@@ -465,7 +465,7 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-021 – Cloudflare Pages temporary preview deployment
 
-- Status: IN_PROGRESS
+- Status: DONE 2026-12-30 — five temporary previews are live and the owner chose to keep them
 - **2026-10-01 continuation:** local Git history records preview integration merged
   as PR #6 (`ef173ca`). The existing `280c9f0` preview checkout has the same
   `web/` tree; 46 website assertions and preparation of five 18-file bundles
@@ -494,6 +494,18 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   with zero console errors. No Wrangler authentication, Pages project creation, upload, DNS, custom
   domain or other network operation was performed. T-021 remains IN_PROGRESS pending separately
   authorized live preview deployment and visual verification of the resulting `*.pages.dev` URLs.
+- **2026-12-30 published:** the owner approved publishing. The site at `fc00e3f` went to five new Pages
+  projects through the owner's Cloudflare connector, not `web/deploy/deploy.ps1`, because this container has
+  no Wrangler login. `deploy.ps1` itself is still untested against Cloudflare. The upload checked every file
+  against the local `prepare.ps1` output first.
+  - Live at `aedae-tech.pages.dev`, `aedae-world.pages.dev`, `aedae-life.pages.dev`, `aedae-live.pages.dev`
+    and `aedae-online.pages.dev`. They are public and may be indexed by search engines.
+  - All 17 served files on each site match the local build, and the six security headers are present. In
+    Chromium the five homepages loaded styled, with no sideways scroll at 390, 1024 or 1440 px, no console
+    error and no outside request. Desktop screenshots of all five were inspected.
+  - No custom domain, DNS, email or analytics was configured. The sites use static files only, which
+    Cloudflare serves free on every plan.
+  - Cosmetic follow-up: large headings are set tightly enough that letters touch between lines.
 
 ---
 
