@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {render, surfaces, validateClaim, validateRenderedPage, validateStaticStylesheet, validateSurfaceRegistry} from './src/site.mjs';
+import {render, surfaces, validateClaim, validateRenderedPage, validateSourceFiles, validateStaticStylesheet, validateSurfaceRegistry} from './src/site.mjs';
 
 let assertions = 0;
 const check = (condition, label) => {
@@ -73,12 +73,35 @@ rejects(
   'data-status built rejected in rendered page'
 );
 
+const realPage = render('tech', 'index');
+const added = markup => realPage.replace('</main>', `${markup}</main>`);
+for (const [label, markup] of [
+  ['click handler', '<p onclick="x()">x</p>'], ['javascript: link', '<a href="javascript:x()">x</a>'],
+  ['protocol-relative link', '<a href="//example.test/">x</a>'], ['backslash link', '<a href="/\\example.test/">x</a>'],
+  ['iframe', '<iframe srcdoc="x"></iframe>'], ['unquoted remote image', '<img src=https://example.test/a>'],
+  ['inline style', '<p style="color:red">x</p>'], ['svg handler', '<svg onload=x()>'],
+  ['meta refresh', '<meta http-equiv="refresh" content="0">'], ['form control', '<input>'],
+  ['unquoted built status', '<p data-status=built>x</p>'], ['chip without a source', '<span class="status verified">verified</span>'],
+  ['chip with single quotes', "<span class='status built'>built</span>"], ['chip with reordered classes', '<span class="x status">built</span>']
+]) rejects(() => validateRenderedPage(added(markup), '/fixture/'), /not allowed|not internal|malformed|unpaired|prohibited/, `rendered page rejects ${label}`);
+rejects(() => validateRenderedPage(realPage.replace('<span class="status specified">specified', '<span class="status specified">verified'), '/fixture/'),
+  /shows status/, 'rendered page rejects a chip whose label differs from its status');
+rejects(() => validateSourceFiles('horizon', 'web/missing.md', () => false), /missing file/, 'missing source file rejected');
+rejects(() => validateSourceFiles('verified', 'see claim registry', () => true), /no repository file/, 'verified claim without a file rejected');
+rejects(() => validateStaticStylesheet('a{background:image-set("https://example.test/a" 1x)}'), /resource reference/, 'stylesheet image-set rejected');
+rejects(() => validateStaticStylesheet('a{background:u\\72l(x)}'), /resource reference/, 'escaped stylesheet URL rejected');
+check(realPage.includes('aria-current="page"') && render('tech', 'security').includes('aria-current="true"'),
+  'only a surface homepage is marked as the current page');
+
 const css = await readFile('src/styles.css', 'utf8');
 for (const selector of ['.mark', '.nav a']) {
   const rule = css.match(new RegExp(`\\${selector.replace(' ', '\\s+')}\\{([^}]*)\\}`));
   const minimum = rule?.[1].match(/min-height:\s*(\d+)px/);
   check(minimum && Number(minimum[1]) >= 44, `${selector} declares at least a 44px minimum target`);
 }
+
+check(/\.specimen\{[^}]*container-type:inline-size/.test(css) && /\.glyph\{[^}]*font-size:min\([^)]*cqi\)/.test(css),
+  'glyph size follows its frame');
 
 const luminance = hex => {
   const channels = hex.match(/[0-9a-f]{2}/gi).map(value => parseInt(value, 16) / 255)
