@@ -837,6 +837,13 @@ production code, or serve as a verifier implementation. T-019, T-015, and the
 binding prohibition above remain in force. Security review is required before
 T-024 is DONE or its conclusions are used in a design decision.
 
+**Narrow T-026 exception (A1 approved 2026-12-30 UTC, planning only).** The scope in
+[section 2 of the observation plan](reports/T-019-sample-observation-test-plan-2026-12-30.md#2-approvals-needed-before-anything-runs)
+applies only to T-026. The exception remains inactive until the owner grants A2, A3
+and A4 for the same non-production machine and the security reviewer clears the
+planned changes. A1 alone permits no downloads, machine changes or test runs.
+The production prohibition and ADR-001 remain in force.
+
 Schema work, storage-engine work, key-protection work against random buffers, and UI work using
 synthetic non-credential records are **permitted** and do not constitute credential storage.
 
@@ -882,3 +889,20 @@ it is correct behavior under `AGENTS.md`.
   a platform verifier, or any launch-ready plugin behavior.
 - Evidence: `npm test` passes six cases; the native Debug build and contract
   guards pass. Review disposition is recorded in `reports/security-findings.md`.
+
+### T-026 – Isolated Windows passkey sample compatibility study
+
+- Status: PAUSED pending owner approvals A2 through A4 and security review.
+- Owner: ARCHITECT
+- A1 approved 2026-12-30 UTC. The owner approved adding this study to the plan.
+  A2 covers the named machine, A3 covers setup and registration, and A4 covers
+  dependency downloads. Each requires separate approval.
+- Scope: Follow `reports/T-019-sample-observation-test-plan-2026-12-30.md` using
+  only the pinned Microsoft sample, synthetic accounts and the loopback page in
+  `experiments/hello-rp/`. Keep all experiment code out of `src/` and release builds.
+- Acceptance: Record the Windows build and an answer or explicit unknown for each
+  of Q1 through Q4 in `reports/T-019-operation-signing-envelope-finding.md`.
+  List every control and require all to pass. Document cleanup and security review
+  of the changes, scripts and conclusions before using any result in a design.
+- Observations apply only to the tested build. T-019 still needs an upstream answer
+  and T-015 stays blocked. This study cannot authorize a production verifier.

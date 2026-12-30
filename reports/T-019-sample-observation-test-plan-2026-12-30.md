@@ -1,7 +1,7 @@
 # T-019 test plan: observe request signing with Microsoft's sample app
 
 Date: 2026-12-30
-Status: PROPOSED. Nothing here has been run, and nothing here is authorized yet (see section 2).
+Status: PAUSED. A1 approved 2026-12-30 UTC for planning only. A2 through A4 remain pending.
 Owner: ARCHITECT. Security review is required before the results are used in any design.
 
 ## 1. What this answers
@@ -46,22 +46,22 @@ It is suitable for observation only. Do not use it with a real account.
 
 ## 2. Approvals needed before anything runs
 
-Two existing rules currently forbid this work:
+These rules remain in force while the T-026 exception is inactive.
 
 - `tasks.md` (binding prohibition) bars plugin registration, request decoding and native Hello calls.
 - `reports/operation-signature-gate-design.md` says no v1 verifier may be "inferred, reverse engineered,
   or implemented".
 
-The owner would need to approve each of these:
+The owner approved A1 only. Each remaining approval is separate.
 
 | ID | Approval |
 | --- | --- |
-| A1 | Add the exception below to `tasks.md`, as a new task T-026 |
+| A1 | Approved 2026-12-30 UTC. Add the exception below to `tasks.md`, as a new task T-026 |
 | A2 | Use one named test machine (section 3) |
 | A3 | On that machine: install the build tools, turn on Developer Mode, install and register the sample |
 | A4 | On that machine: download the pinned sample, its NuGet packages and two `cbor-lite` headers |
 
-Proposed exception text for A1:
+Conditional exception recorded in `tasks.md`. It takes effect only after A2 through A4 and security review.
 
 > **Narrow T-026 exception:** On one named, non-production Windows machine, a modified copy of
 > Microsoft's `PasskeyManager` sample at commit `434f600` may be built, installed and registered as a
@@ -230,4 +230,4 @@ public write-up. The owner then decides whether it goes to Microsoft privately.
 - A security reviewer has checked the patch, the scripts and the conclusions.
 - `reports/T-019-operation-signing-envelope-finding.md` is updated, and the test machine is cleaned up.
 
-Until approval A1 is given, the next permitted step is reviewing this plan.
+A1 alone does not authorize setup, downloads or testing.
