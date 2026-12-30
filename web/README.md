@@ -24,5 +24,4 @@ operator action using `deploy/deploy.ps1` after local preparation and review.
 - `practice`: general, vendor-neutral guidance; not an aeDae product claim
 
 No claim may be marked `built`. Every claim needs a repository source or an explicit practice source.
-The build fails if a `verified`, `specified` or `research` claim cites no repository file, or if any cited
-file is missing. Pages may use only the elements and attributes listed in `src/site.mjs`.
+The build fails if a claim other than `practice` cites no repository file, or if any cited file is missing. Pages may use only the elements and attributes listed in `src/site.mjs`.
