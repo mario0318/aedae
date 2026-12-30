@@ -505,7 +505,9 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
     error and no outside request. Desktop screenshots of all five were inspected.
   - No custom domain, DNS, email or analytics was configured. The sites use static files only, which
     Cloudflare serves free on every plan.
-  - Cosmetic follow-up: large headings are set tightly enough that letters touch between lines.
+  - Update the same day, at the owner's request: heading lines were so tight that letters touched, so their
+    line height is now 1.05. The new stylesheet was published to all five sites the same way, and the file,
+    header and browser checks above were repeated.
 
 ---
 
