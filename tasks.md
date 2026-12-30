@@ -404,7 +404,7 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-020 – aeDae public website (`web/`)
 
-- Status: IN_REVIEW — repeat review done 2026-12-30 and its findings fixed; human-owner approval required
+- Status: DONE 2026-12-30 — repeat review findings fixed and human-owner approved
 - Owner: CODER
 - Scope: Static marketing and documentation site for the five aeDae public surfaces
   (`aedae.tech`, `aedae.world`, `aedae.life`, `aedae.live`, `aedae.online`).
@@ -459,6 +459,9 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   The same session made the fixes, so nobody else has reviewed them yet.
   Open for the owner: `aedae.world` direction claims cite "aedae venture positioning", which is not a
   document in this repository.
+- **2026-12-30 closed:** the owner approved the website and had PR #23 merged as `e6ea32b`, after all ten
+  checks passed at `61382b9`. The approval accepts the original mixed merge and that the fixes had no separate
+  reviewer. The `aedae.world` source above stays open as a follow-up. Deployment stays under T-021.
 
 ### T-021 – Cloudflare Pages temporary preview deployment
 
