@@ -462,6 +462,10 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 - **2026-12-30 closed:** the owner approved the website and had PR #23 merged as `e6ea32b`, after all ten
   checks passed at `61382b9`. The automated Codex review of that commit had no findings; no person or other
   session reviewed the fixes. The approval accepts that and the original mixed merge. The `aedae.world` source above stays open as a follow-up. Deployment stays under T-021.
+- **2026-12-30 source follow-up closed:** the `aedae.world` direction claims now cite
+  `web/spec/08-positioning.md`, which records the already approved wording and adds none. The build now requires
+  every claim except `practice` to cite a repository file. The live previews still show the old source label
+  until they are next published.
 
 ### T-021 – Cloudflare Pages temporary preview deployment
 

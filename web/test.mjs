@@ -87,7 +87,11 @@ for (const [label, markup] of [
 rejects(() => validateRenderedPage(realPage.replace('<span class="status specified">specified', '<span class="status specified">verified'), '/fixture/'),
   /shows status/, 'rendered page rejects a chip whose label differs from its status');
 rejects(() => validateSourceFiles('horizon', 'web/missing.md', () => false), /missing file/, 'missing source file rejected');
-rejects(() => validateSourceFiles('verified', 'see claim registry', () => true), /no repository file/, 'verified claim without a file rejected');
+for (const status of ['verified', 'specified', 'research', 'horizon']) {
+  rejects(() => validateSourceFiles(status, 'see claim registry', () => true), /no repository file/, `${status} claim without a file rejected`);
+}
+validateSourceFiles('practice', 'general practice', () => false);
+check(true, 'practice claim may cite general practice');
 rejects(() => validateStaticStylesheet('a{background:image-set("https://example.test/a" 1x)}'), /resource reference/, 'stylesheet image-set rejected');
 rejects(() => validateStaticStylesheet('a{background:u\\72l(x)}'), /resource reference/, 'escaped stylesheet URL rejected');
 check(realPage.includes('aria-current="page"') && render('tech', 'security').includes('aria-current="true"'),

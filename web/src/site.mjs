@@ -15,12 +15,12 @@ export const surfaces = {
   world: {
     name: 'aedae.world', accent: 'var(--world)', role: 'thesis / research horizon',
     glyph: 'æDæ↗',
-    state: 'horizon', stateSource: 'aedae venture positioning; public direction',
+    state: 'horizon', stateSource: 'web/spec/08-positioning.md',
     title: 'Tools that leave more of you in your hands',
     lead: 'æDæ begins with identity. Its wider direction is practical capability without needless surrender, extraction, or gatekeeping.',
     facts: [
-      {heading: 'The direction', body: 'Local-first tools can make more room for autonomy, dignity, and informed choice. This is an intention, not a product roadmap.', status: 'horizon', source: 'aedae venture positioning; public direction'},
-      {heading: 'The test', body: 'A future direction earns its place only if it improves real capability without making access conditional on surveillance or status.', status: 'horizon', source: 'aedae venture positioning'},
+      {heading: 'The direction', body: 'Local-first tools can make more room for autonomy, dignity, and informed choice. This is an intention, not a product roadmap.', status: 'horizon', source: 'web/spec/08-positioning.md'},
+      {heading: 'The test', body: 'A future direction earns its place only if it improves real capability without making access conditional on surveillance or status.', status: 'horizon', source: 'web/spec/08-positioning.md'},
       {heading: 'The limit', body: 'No funding, staffing, launch date, or market outcome is implied here.', status: 'verified', source: 'tasks.md; current repository state'}
     ],
     links: [['horizons', 'Read the horizons'], ['colophon', 'Colophon']]
@@ -75,10 +75,10 @@ export function validateClaim(status, source, context = 'claim') {
   if (/[<>]/.test(source)) throw new Error(`${context} source contains markup`);
 }
 
-// "verified", "specified" and "research" describe the repository, so they must cite files in it.
+// Only "practice" is general guidance. Every other claim must cite a file in this repository.
 export function validateSourceFiles(status, source, fileExists, context = 'claim') {
   const files = source.match(/[\w./-]+\.(?:md|mjs|json)\b/g) ?? [];
-  if (!files.length && ['verified', 'specified', 'research'].includes(status)) throw new Error(`${context} cites no repository file`);
+  if (!files.length && status !== 'practice') throw new Error(`${context} cites no repository file`);
   for (const file of files) if (!fileExists(file)) throw new Error(`${context} cites a missing file: ${file}`);
 }
 
@@ -178,7 +178,7 @@ export function render(surfaceKey, page) {
   if (page === 'security') extra = '<section class="section"><h1>Security boundaries</h1><p>The authenticator does not yet handle private keys, call Windows Hello, register credentials, or sign anything. When those paths are built, they must fail closed.</p>' + chip('specified', 'security.md; tasks.md') + '</section><section class="section continuation"><h2>What the header proves</h2><p>The locked local Windows SDK exposes <code>webauthnplugin.h</code>. Header presence does not establish a supported operation-signing envelope.</p>' + chip('verified', 'reports/sample-mapping.md; reports/webauthnplugin-contract.md') + '</section>';
   if (page === 'build') extra = '<section class="section"><h1>Gates before protocol work</h1><p>The local vault, key protection, and sample-data screens are built and tested with made-up data only. Protocol work is paused at T-015 because the reviewed contract does not define the required signing envelope, and Microsoft has not yet confirmed one. A pause is not a delivery date.</p>' + chip('research', 'tasks.md T-005, T-006, T-010, T-015, T-019; reports/T-019-operation-signing-envelope-finding.md') + '</section><section class="section continuation"><h2>What the contract verifier proves</h2><p>The verifier checks the locked plugin headers and the build files against recorded hashes. That verifies the build contract only; it does not resolve operation signing.</p>' + chip('verified', 'reports/webauthnplugin-contract.md; reports/webauthnplugin-abi-manifest.json') + '</section>';
   if (page === 'this-pc') extra = '<section class="section"><h1>Where it would sit</h1><p>Browser → Windows WebAuthn broker → æDæ plugin → Windows verification → local vault. This is the intended architecture, not a live flow.</p>' + chip('specified', 'architecture.md; functional.md') + '</section>';
-  if (page === 'horizons') extra = '<section class="section"><h1>What would have to be true</h1><p>A stable platform path, demonstrated user need, maintainable security practice, and a way to extend capability without making people surrender data or agency.</p>' + chip('horizon', 'aedae venture positioning') + '</section>';
+  if (page === 'horizons') extra = '<section class="section"><h1>What would have to be true</h1><p>A stable platform path, demonstrated user need, maintainable security practice, and a way to extend capability without making people surrender data or agency.</p>' + chip('horizon', 'web/spec/08-positioning.md') + '</section>';
   if (page === 'n001-stopping') extra = '<section class="section"><h1>Note 001: stopping</h1><p>The public headers do not define the operation-signing envelope. The responsible action is to keep protocol work paused until the question is resolved or recorded as unavailable.</p>' + chip('research', 'tasks.md T-015; reports/operation-signature-gate-design.md') + '</section>';
   if (page === 'colophon') extra = '<section class="section"><h1>Colophon</h1><p>This website is static. It sets no cookies, writes no local storage, runs no analytics, and embeds no third-party content. That describes this website, not unshipped software.</p>' + chip('verified', 'web/README.md; web/build.mjs') + '</section>';
 
