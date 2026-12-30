@@ -103,6 +103,11 @@ for (const selector of ['.mark', '.nav a']) {
 check(/\.specimen\{[^}]*container-type:inline-size/.test(css) && /\.glyph\{[^}]*font-size:min\([^)]*cqi\)/.test(css),
   'glyph size follows its frame');
 
+for (const selector of ['hero', 'section']) {
+  const height = css.match(new RegExp(`\\.${selector} h1\\{[^}]*line-height:([\\d.]+)`));
+  check(height && Number(height[1]) >= 1.05, `${selector} heading lines do not touch`);
+}
+
 const luminance = hex => {
   const channels = hex.match(/[0-9a-f]{2}/gi).map(value => parseInt(value, 16) / 255)
     .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
