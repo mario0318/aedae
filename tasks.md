@@ -404,7 +404,7 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
 
 ### T-020 – aeDae public website (`web/`)
 
-- Status: IN_REVIEW — denial repaired in isolated candidate; repeat independent review and human approval required
+- Status: IN_REVIEW — repeat review done 2026-12-30 and its findings fixed; human-owner approval required
 - Owner: CODER
 - Scope: Static marketing and documentation site for the five aeDae public surfaces
   (`aedae.tech`, `aedae.world`, `aedae.life`, `aedae.live`, `aedae.online`).
@@ -442,6 +442,23 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   nav targets, one `h1`, and zero console errors. The candidate uses approved spec 02 and excludes
   T-021 deployment files and proposed spec 07. This is implementation evidence, not the required
   repeat independent UX/general review or human merge approval.
+- **2026-12-30 repeat review and repair:** a session that did not write the site reviewed `web/` as merged on
+  `main` (`a575e0c`), using approved spec 02. The five 2026-09-11 denial reasons: claim validation, contrast,
+  touch targets and headings hold. The narrow-diff condition was not met when the site merged together with
+  T-021 files and proposed spec 07; the owner's approval would accept that history. New findings, all fixed:
+  - The logo overflowed its frame. Four homepages scrolled sideways at 1024 px and two at 320 px, and hero
+    captions rendered at body size.
+  - The page validator accepted event handlers, embeds, remote images, `javascript:` links and altered status
+    chips. It now accepts only listed elements, attributes and internal links.
+  - Some claims were out of date or cited no real file. The build now requires cited files to exist.
+  - All pages of a surface shared one title, and subpages marked the homepage link as the current page.
+
+  Checks: 77 assertions pass; 15 pages across 5 surfaces build; the unsourced, handoff and `built` gates each
+  failed `node build.mjs` and passed once removed; Chromium at ten widths from 320 to 1440 px, light and dark,
+  under the preview security headers, showed no overflow, low contrast, console error or external request.
+  The same session made the fixes, so nobody else has reviewed them yet.
+  Open for the owner: `aedae.world` direction claims cite "aedae venture positioning", which is not a
+  document in this repository.
 
 ### T-021 – Cloudflare Pages temporary preview deployment
 
