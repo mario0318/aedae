@@ -460,8 +460,8 @@ bytes. It neither relaxes T-019/T-015 nor supplies a production signing contract
   Open for the owner: `aedae.world` direction claims cite "aedae venture positioning", which is not a
   document in this repository.
 - **2026-12-30 closed:** the owner approved the website and had PR #23 merged as `e6ea32b`, after all ten
-  checks passed at `61382b9`. The approval accepts the original mixed merge and that the fixes had no separate
-  reviewer. The `aedae.world` source above stays open as a follow-up. Deployment stays under T-021.
+  checks passed at `61382b9`. The automated Codex review of that commit had no findings; no person or other
+  session reviewed the fixes. The approval accepts that and the original mixed merge. The `aedae.world` source above stays open as a follow-up. Deployment stays under T-021.
 
 ### T-021 – Cloudflare Pages temporary preview deployment
 
