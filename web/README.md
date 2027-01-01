@@ -15,6 +15,12 @@ It does not authenticate, upload, bind a domain, change DNS, send email, load th
 or collect visitor data. Publishing temporary `*.pages.dev` previews is a separately authorized
 operator action using `deploy/deploy.ps1` after local preparation and review.
 
+## Search metadata
+
+All five bundles carry every surface, so each page has a canonical link to the one domain that owns
+it. The build also writes `robots.txt`, `sitemap.xml` and `404.html` for each domain.
+`*.pages.dev` preview addresses are sent with `X-Robots-Tag: noindex`.
+
 ## Claim statuses
 
 - `verified`: current repository fact
