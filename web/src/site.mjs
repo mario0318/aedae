@@ -137,7 +137,17 @@ export const renderedClaims = html =>
   [...html.matchAll(/<div class="claim"><span class="status ([^" ]+)">([^<]+)<\/span><p class="source">source: ([^<]+)<\/p><\/div>/g)]
     .map(([, status, label, source]) => ({status, label, source}));
 
-export function validateRenderedPage(html, route = 'rendered page') {
+// Every bundle carries all five surfaces, so each page names the one domain it belongs to.
+export const canonicalFor = (surfaceKey, page) =>
+  `https://${surfaces[surfaceKey].name}/${page === 'index' ? '' : `${surfaceKey}/${page}/`}`;
+
+// The expected canonical link is the only external address a page may contain.
+export function validateRenderedPage(html, route = 'rendered page', canonical = '') {
+  if (canonical) {
+    const parts = html.split(`<link rel="canonical" href="${canonical}">`);
+    if (parts.length !== 2) throw new Error(`${route} must have one canonical link to ${canonical}`);
+    html = parts.join('');
+  }
   const h1Count = [...html.matchAll(/<h1(?:\s[^>]*)?>/g)].length;
   if (h1Count !== 1) throw new Error(`${route} has ${h1Count} h1 elements; expected exactly one`);
   for (const token of forbiddenPageText) {
@@ -163,7 +173,7 @@ const chip = (status, source) => {
 
 const body = (surfaceKey, surface, page, title, content) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="${surface.lead}"><title>${title}</title>
+<meta name="description" content="${surface.lead}"><title>${title}</title>${page === '404' ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${canonicalFor(surfaceKey, page)}">`}
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 1 1'/%3E"><link rel="stylesheet" href="/assets/styles.css"></head>
 <body class="surface-${surfaceKey}"><a class="skip" href="#main">Skip to content</a><div class="shell">
 <nav class="nav" aria-label="aeDae surfaces"><a class="mark" href="/${surfaceKey}/" aria-label="${surface.name} home">æDæ</a>${Object.entries(surfaces).map(([key, item]) => `<a${key === surfaceKey ? ` aria-current="${page === 'index' ? 'page' : 'true'}"` : ''} href="/${key}/">${item.name}</a>`).join('')}</nav>
@@ -181,6 +191,8 @@ export function render(surfaceKey, page) {
   if (page === 'horizons') extra = '<section class="section"><h1>What would have to be true</h1><p>A stable platform path, demonstrated user need, maintainable security practice, and a way to extend capability without making people surrender data or agency.</p>' + chip('horizon', 'web/spec/08-positioning.md') + '</section>';
   if (page === 'n001-stopping') extra = '<section class="section"><h1>Note 001: stopping</h1><p>The public headers do not define the operation-signing envelope. The responsible action is to keep protocol work paused until the question is resolved or recorded as unavailable.</p>' + chip('research', 'tasks.md T-015; reports/operation-signature-gate-design.md') + '</section>';
   if (page === 'colophon') extra = '<section class="section"><h1>Colophon</h1><p>This website is static. It sets no cookies, writes no local storage, runs no analytics, and embeds no third-party content. That describes this website, not unshipped software.</p>' + chip('verified', 'web/README.md; web/build.mjs') + '</section>';
+
+  if (page === '404') extra = `<section class="section"><h1>Page not found</h1><p>There is nothing at this address. <a href="/${surfaceKey}/">Go to the ${surface.name} home page</a>.</p></section>`;
 
   const home = `<section class="hero"><div><p class="kicker">${surface.name} / ${surface.role}</p><h1>${surface.title}</h1><p>${surface.lead}</p>${chip(surface.state, surface.stateSource)}</div><div><div class="specimen" role="img" aria-label="${surface.name} glyph construction specimen"><span class="glyph glyph-${surfaceKey}" aria-hidden="true">${surface.glyph}</span></div><p class="metrics">role: ${surface.role} / anchors: 24·56·104 / state: ${surface.state}</p></div></section><section class="section"><h2>What is on the record</h2><div class="grid">${surface.facts.map(fact => `<article class="item"><h3>${fact.heading}</h3><p>${fact.body}</p>${chip(fact.status, fact.source)}</article>`).join('')}</div></section><section class="section"><h2>Continue</h2><p class="continue-links">${surface.links.map(([path, label]) => `<a href="/${surfaceKey}/${path === 'colophon' ? 'colophon/' : `${path}/`}">${label}</a>`).join(' · ')}</p></section>`;
   if (page === 'index') return body(surfaceKey, surface, page, `${surface.name} — ${surface.title}`, home);

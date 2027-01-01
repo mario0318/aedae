@@ -33,11 +33,12 @@ $surfaces = @('tech', 'world', 'life', 'live', 'online')
 foreach ($surface in $surfaces) {
     $bundle = Join-Path $pagesRoot $surface
     New-Item -ItemType Directory -Path $bundle | Out-Null
-    Copy-Item -Path (Join-Path $distRoot '*') -Destination $bundle -Recurse -Force
+    Copy-Item -Path (Join-Path $distRoot '*') -Destination $bundle -Recurse -Force -Exclude '_root'
+    Copy-Item -Path (Join-Path $distRoot "_root\$surface\*") -Destination $bundle -Force
     Copy-Item -LiteralPath (Join-Path $distRoot "$surface\index.html") -Destination (Join-Path $bundle 'index.html') -Force
     [IO.File]::WriteAllText((Join-Path $bundle '_headers'), $headerText, [Text.UTF8Encoding]::new($false))
 
-    foreach ($required in @('index.html', 'assets\styles.css', 'tech\index.html', 'world\index.html', 'life\index.html', 'live\index.html', 'online\index.html', '_headers')) {
+    foreach ($required in @('index.html', '404.html', 'robots.txt', 'sitemap.xml', 'assets\styles.css', 'tech\index.html', 'world\index.html', 'life\index.html', 'live\index.html', 'online\index.html', '_headers')) {
         if (-not (Test-Path -LiteralPath (Join-Path $bundle $required))) {
             throw "Preview bundle aedae-$surface is missing $required"
         }

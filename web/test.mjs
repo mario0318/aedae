@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {render, surfaces, validateClaim, validateRenderedPage, validateSourceFiles, validateStaticStylesheet, validateSurfaceRegistry} from './src/site.mjs';
+import {canonicalFor, render, surfaces, validateClaim, validateRenderedPage, validateSourceFiles, validateStaticStylesheet, validateSurfaceRegistry} from './src/site.mjs';
 
 let assertions = 0;
 const check = (condition, label) => {
@@ -74,6 +74,19 @@ rejects(
 );
 
 const realPage = render('tech', 'index');
+const realCanonical = canonicalFor('tech', 'index');
+check(realCanonical === 'https://aedae.tech/' && canonicalFor('tech', 'security') === 'https://aedae.tech/tech/security/',
+  'canonical addresses use the owning domain');
+validateRenderedPage(realPage, '/fixture/', realCanonical);
+check(true, 'page with its own canonical link accepted');
+rejects(() => validateRenderedPage(realPage, '/fixture/', canonicalFor('world', 'index')), /must have one canonical/, 'canonical link to another domain rejected');
+rejects(() => validateRenderedPage(realPage.replace('</head>', `<link rel="canonical" href="${realCanonical}"></head>`), '/fixture/', realCanonical),
+  /must have one canonical/, 'second canonical link rejected');
+rejects(() => validateRenderedPage(realPage.replace('</main>', '<a href="https://aedae.tech/">x</a></main>'), '/fixture/', realCanonical),
+  /prohibited/, 'external link rejected beside a valid canonical link');
+const missing = render('tech', '404');
+validateRenderedPage(missing, '/fixture/');
+check(missing.includes('<meta name="robots" content="noindex">') && !missing.includes('rel="canonical"'), '404 page is noindex and has no canonical link');
 const added = markup => realPage.replace('</main>', `${markup}</main>`);
 for (const [label, markup] of [
   ['click handler', '<p onclick="x()">x</p>'], ['javascript: link', '<a href="javascript:x()">x</a>'],
@@ -83,8 +96,8 @@ for (const [label, markup] of [
   ['meta refresh', '<meta http-equiv="refresh" content="0">'], ['form control', '<input>'],
   ['unquoted built status', '<p data-status=built>x</p>'], ['chip without a source', '<span class="status verified">verified</span>'],
   ['chip with single quotes', "<span class='status built'>built</span>"], ['chip with reordered classes', '<span class="x status">built</span>']
-]) rejects(() => validateRenderedPage(added(markup), '/fixture/'), /not allowed|not internal|malformed|unpaired|prohibited/, `rendered page rejects ${label}`);
-rejects(() => validateRenderedPage(realPage.replace('<span class="status specified">specified', '<span class="status specified">verified'), '/fixture/'),
+]) rejects(() => validateRenderedPage(added(markup), '/fixture/', realCanonical), /not allowed|not internal|malformed|unpaired|prohibited/, `rendered page rejects ${label}`);
+rejects(() => validateRenderedPage(realPage.replace('<span class="status specified">specified', '<span class="status specified">verified'), '/fixture/', realCanonical),
   /shows status/, 'rendered page rejects a chip whose label differs from its status');
 rejects(() => validateSourceFiles('horizon', 'web/missing.md', () => false), /missing file/, 'missing source file rejected');
 for (const status of ['verified', 'specified', 'research', 'horizon']) {
