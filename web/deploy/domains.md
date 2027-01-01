@@ -5,8 +5,10 @@ Pages projects. Namecheap showed no email forwards on any of them, so steps 3 an
 email forwarding is not set up. The old `eforward` mail records are still in Cloudflare and don't do
 anything useful. To start using email on a domain, follow steps 3 and 5.
 
-The rest of this page is how it was done and how to go back. Google Search Console still needs to be
-set up.
+All five are verified in Google Search Console through a `google-site-verification` TXT record on each
+domain. Keep those records, or Google drops the verification.
+
+The rest of this page is how it was done and how to go back.
 
 ## What was there before
 
@@ -48,8 +50,8 @@ anything missed here will bounce later. If a domain has no forwards, skip steps 
 
 ### 2. Add the domain to Cloudflare (done)
 
-All five are on the Free plan. The Namecheap parking records were
-left out. The mail and SPF records were copied as they are.
+All five are on the Free plan. The Namecheap parking records for the bare domain and `www` were left
+out, and step 6 replaces them. The mail and SPF records were copied as they are.
 
 ### 3. Get email ready (skipped)
 
@@ -82,8 +84,14 @@ record.
 
 ### 6. Connect the site (done)
 
-Each bare domain is attached to its Pages project, `www` redirects to the bare domain and keeps the
-path, and plain http goes to https. The certificate is issued after the nameservers change. If the
+Each domain has these two records, both proxied through Cloudflare:
+
+- the bare domain, CNAME to its `pages.dev` address
+- `www`, CNAME to the bare domain
+
+The `www` record has to be there and proxied, or the redirect below never runs. Each bare domain is
+attached to its Pages project, a redirect rule sends `www` to the bare domain and keeps the path, and
+plain http goes to https. The certificate is issued after the nameservers change. If the
 domain still says pending in the Pages project a few hours later, use its retry button.
 
 ### 7. Check it
