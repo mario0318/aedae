@@ -1,8 +1,12 @@
 # Connecting the aeDae domains
 
-Nothing here has been done yet. These are the steps for pointing the five real domains at the
-Cloudflare Pages projects that already serve the `pages.dev` previews. DNS values were read from
-public DNS on 2027-01-01.
+These are the steps for pointing the five real domains at the Cloudflare Pages projects that
+already serve the `pages.dev` previews. DNS values were read from public DNS on 2027-01-01.
+
+Step 2 and the setup in step 6 were done for all five domains on 2027-01-01. The nameservers are
+still at Namecheap, so nothing has changed for visitors or mail. Cloudflare deletes a free domain
+that isn't switched over within 28 days, so finish step 4 by 2027-01-28. After that the domain has
+to be added again and gets different nameservers.
 
 ## What's there now
 
@@ -45,11 +49,10 @@ Domain List, Manage, Domain tab, Redirect Email. Copy every alias and where it g
 catch-all. Take a screenshot of the Advanced DNS page too. These can't be seen from outside, and
 anything missed here will bounce later. If a domain has no forwards, skip steps 3 and 5 for it.
 
-### 2. Add the domain to Cloudflare
+### 2. Add the domain to Cloudflare (done)
 
-Add the domain on the Free plan. Nothing changes for visitors or mail yet. Check the imported
-records, then delete the A record for the bare domain and the `www` CNAME, since both only point at
-Namecheap's parking service. Leave the mail and SPF records for now.
+All five are on the Free plan, waiting for the nameserver change. The Namecheap parking records were
+left out. The mail and SPF records were copied as they are.
 
 ### 3. Get email ready
 
@@ -58,7 +61,11 @@ it. Cloudflare won't forward to an inbox until that's done.
 
 ### 4. Change the nameservers (you, in Namecheap)
 
-Domain List, Manage, Nameservers, Custom DNS. Enter the two names Cloudflare shows for this domain.
+Domain List, Manage, Nameservers, Custom DNS. All five use the same two:
+
+- `joaquin.ns.cloudflare.com`
+- `lucy.ns.cloudflare.com`
+
 It's often active within an hour but can take a day or two. Pick a quiet time, because mail can be
 unreliable until step 5 is finished.
 
@@ -76,11 +83,11 @@ As soon as Cloudflare says the domain is active:
 If anything else sends mail as the domain, add its SPF entry to the new record. Keep only one SPF
 record.
 
-### 6. Connect the site
+### 6. Connect the site (set up, finishes by itself)
 
-In the matching Pages project, Custom domains, add the bare domain from the dashboard so Cloudflare
-creates the DNS record too. Then send `www` to the bare domain with a permanent redirect rule that
-keeps the path.
+Each bare domain is attached to its Pages project, `www` redirects to the bare domain and keeps the
+path, and plain http goes to https. The certificate is issued after the nameservers change. If the
+domain still says pending in the Pages project a few hours later, use its retry button.
 
 ### 7. Check it
 
