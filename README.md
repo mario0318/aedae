@@ -1,6 +1,6 @@
 # aeDae
 
-aeDae is a Windows 11 personal authenticator from R3 Labs. It is in development and is not a working authenticator: it cannot create, store or use a passkey, and there is no release to install.
+aeDae is a Windows 11 personal authenticator from M318 (formerly R3 Labs). It is in development and is not a working authenticator: it cannot create, store or use a passkey, and there is no release to install.
 
 ## What works today
 
