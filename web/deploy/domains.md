@@ -1,16 +1,16 @@
 # Connecting the aeDae domains
 
-These are the steps for pointing the five real domains at the Cloudflare Pages projects that
-already serve the `pages.dev` previews. DNS values were read from public DNS on 2027-01-01.
+All five domains were moved to Cloudflare on 2027-01-01 and serve their sites from the Cloudflare
+Pages projects. Namecheap showed no email forwards on any of them, so steps 3 and 5 were skipped and
+email forwarding is not set up. The old `eforward` mail records are still in Cloudflare and don't do
+anything useful. To start using email on a domain, follow steps 3 and 5.
 
-Step 2 and the setup in step 6 were done for all five domains on 2027-01-01. The nameservers are
-still at Namecheap, so nothing has changed for visitors or mail. Cloudflare deletes a free domain
-that isn't switched over within 28 days, so finish step 4 by 2027-01-28. After that the domain has
-to be added again and gets different nameservers.
+The rest of this page is how it was done and how to go back. Google Search Console still needs to be
+set up.
 
-## What's there now
+## What was there before
 
-All five domains use Namecheap's nameservers and the same settings, apart from the redirect address.
+All five domains used Namecheap's nameservers and the same settings, apart from the redirect address.
 
 | Domain | Redirect address (A record) | Pages project |
 | --- | --- | --- |
@@ -40,10 +40,7 @@ The domains stay registered and renewed at Namecheap. Cloudflare's Free plan is 
 
 ## Steps
 
-Do `aedae.live` first, all the way through, and check it for a day. Then do the other four, with
-`aedae.tech` last.
-
-### 1. Write down the email forwards (you, in Namecheap)
+### 1. Write down the email forwards (done, there were none)
 
 Domain List, Manage, Domain tab, Redirect Email. Copy every alias and where it goes, including any
 catch-all. Take a screenshot of the Advanced DNS page too. These can't be seen from outside, and
@@ -51,15 +48,15 @@ anything missed here will bounce later. If a domain has no forwards, skip steps 
 
 ### 2. Add the domain to Cloudflare (done)
 
-All five are on the Free plan, waiting for the nameserver change. The Namecheap parking records were
+All five are on the Free plan. The Namecheap parking records were
 left out. The mail and SPF records were copied as they are.
 
-### 3. Get email ready
+### 3. Get email ready (skipped)
 
 In Email Routing, add each destination inbox and click the link in the email Cloudflare sends to
 it. Cloudflare won't forward to an inbox until that's done.
 
-### 4. Change the nameservers (you, in Namecheap)
+### 4. Change the nameservers (done)
 
 Domain List, Manage, Nameservers, Custom DNS. All five use the same two:
 
@@ -69,7 +66,7 @@ Domain List, Manage, Nameservers, Custom DNS. All five use the same two:
 It's often active within an hour but can take a day or two. Pick a quiet time, because mail can be
 unreliable until step 5 is finished.
 
-### 5. Turn on the new email forwarding straight away
+### 5. Turn on the new email forwarding straight away (skipped)
 
 As soon as Cloudflare says the domain is active:
 
@@ -83,7 +80,7 @@ As soon as Cloudflare says the domain is active:
 If anything else sends mail as the domain, add its SPF entry to the new record. Keep only one SPF
 record.
 
-### 6. Connect the site (set up, finishes by itself)
+### 6. Connect the site (done)
 
 Each bare domain is attached to its Pages project, `www` redirects to the bare domain and keeps the
 path, and plain http goes to https. The certificate is issued after the nameservers change. If the
@@ -106,11 +103,6 @@ Set the nameservers back to Namecheap BasicDNS and check its Advanced DNS page a
 above, with Mail Settings on Email Forwarding. It takes as long as the move did. Once a browser has
 loaded a site it will insist on https for that domain and its subdomains for a year, so Namecheap's
 plain http redirects won't work for those visitors.
-
-## Who does what
-
-Steps 1 and 4 need your Namecheap login, and step 3 needs you to click the links in your inbox. The
-rest can be done through the connected Cloudflare account once you approve it for a named domain.
 
 ## Sources
 
